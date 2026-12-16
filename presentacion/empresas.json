@@ -1,0 +1,154 @@
+{
+  "perfiles": {
+    "VOO": {
+      "nombre": "Vanguard S&P 500 ETF",
+      "sector": "ETF de renta variable de Estados Unidos",
+      "negocio": "Replica el S&P 500, un índice de grandes empresas de Estados Unidos.",
+      "riesgo": "Revisar la exposición agregada a sus mayores posiciones cuando se combina con otros ETF o con acciones directas.",
+      "enlace": "https://fund-docs.vanguard.com/FA0968_MX.pdf"
+    },
+    "QQQ": {
+      "nombre": "Invesco QQQ",
+      "sector": "ETF del Nasdaq-100",
+      "negocio": "Replica el Nasdaq-100, integrado por grandes empresas no financieras que cotizan en Nasdaq.",
+      "riesgo": "Revisar la concentración en grandes tecnológicas y las posiciones compartidas con VOO.",
+      "enlace": "https://www.invesco.com/us/en/financial-products/etfs/invesco-qqq-trust-series-1.html"
+    },
+    "EEM": {
+      "nombre": "iShares MSCI Emerging Markets ETF",
+      "sector": "ETF de mercados emergentes",
+      "negocio": "Sigue un índice de empresas de capitalización grande y mediana de mercados emergentes.",
+      "riesgo": "Revisar la distribución por país, el costo anual y el riesgo cambiario de los activos subyacentes.",
+      "enlace": "https://www.ishares.com/us/literature/fact-sheet/eem-ishares-msci-emerging-markets-etf-fund-fact-sheet-en-us.pdf"
+    },
+    "GLD": {
+      "nombre": "SPDR Gold Shares",
+      "sector": "Fondo de oro",
+      "negocio": "Da exposición al precio del oro físico, descontados los gastos del fondo.",
+      "riesgo": "El resultado depende del precio del oro y de los gastos del fondo. El activo subyacente carece de flujo operativo.",
+      "enlace": "https://www.ssga.com/us/en/institutional/etfs/spdr-gold-shares-gld"
+    },
+    "FTNT": {
+      "negocio": "Provee productos y servicios de ciberseguridad para redes, acceso y operaciones de seguridad.",
+      "evento": "Sept. 2026 · Fortinet informó un margen operativo del 33,0% en los primeros nueve meses del año.",
+      "riesgo": "Seguir el crecimiento de servicios, el margen operativo y la conversión de resultados en caja.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1262039/000126203926000027/ftnt-20260930.htm"
+    },
+    "NVDA": {
+      "negocio": "Diseña procesadores, sistemas y software para cómputo acelerado, centros de datos y gráficos.",
+      "evento": "Dic. 2026 · En el 10-Q Nvidia informó debilidades materiales en sus controles internos de información financiera.",
+      "riesgo": "Revisar la corrección de los controles internos y la evolución de la caja y la demanda de sus principales clientes.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000101/nvda-20261025.htm"
+    },
+    "RGTI": {
+      "nombre": "Rigetti Computing",
+      "sector": "Computación cuántica",
+      "negocio": "Desarrolla procesadores cuánticos superconductores y ofrece sistemas y acceso a equipos de cómputo cuántico.",
+      "evento": "Sept. 2026 · Rigetti informó un consumo de US$49,1 millones de caja operativa en nueve meses.",
+      "riesgo": "Revisar ventas comerciales, consumo de caja y dilución antes de estimar flujos de largo plazo.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1838359/000110465926125161/rgti-20260930x10q.htm"
+    },
+    "QUBT": {
+      "nombre": "Quantum Computing Inc.",
+      "sector": "Fotónica y computación cuántica",
+      "negocio": "Desarrolla productos de fotónica integrada y tecnologías cuánticas, incluida fabricación de componentes.",
+      "evento": "Sept. 2026 · Quantum Computing Inc. informó un consumo de US$35,0 millones de caja operativa en nueve meses.",
+      "riesgo": "Revisar la conversión de proyectos de desarrollo en ventas, los márgenes y el consumo de caja.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1758009/000162828026072119/qubt-20260930.htm"
+    },
+    "PHM": {
+      "negocio": "Construye viviendas en Estados Unidos y complementa las ventas con hipotecas y servicios de cierre. Opera marcas como Pulte, Centex y Del Webb.",
+      "evento": "22 oct. 2026 · El informe trimestral registra US$14.091 millones en inventarios de viviendas y terrenos al 30 de septiembre.",
+      "riesgo": "Seguir pedidos, incentivos y salida de inventario. La utilidad de un buen ciclo inmobiliario puede inflar la valoración.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/822416/000082241626000043/phm-20260930.htm"
+    },
+    "ADBE": {
+      "negocio": "Vende software de creatividad, documentos y marketing digital. Creative Cloud, Acrobat y Experience Cloud generan ingresos por suscripción.",
+      "evento": "9 dic. 2026 · Adobe publicó ingresos de US$26.640 millones en el ejercicio 2026, un 12 % más interanual.",
+      "riesgo": "Seguir el crecimiento de las suscripciones y los ingresos de IA frente a la presión competitiva sobre las herramientas creativas.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/796343/000079634326000177/adbeex991q426.htm"
+    },
+    "TRMB": {
+      "negocio": "Integra software, posicionamiento y equipos para conectar el trabajo de campo y oficina en construcción, geoespacial y transporte.",
+      "evento": "Nov. 2026 · Trimble informó ingresos recurrentes anualizados de US$2.600 millones al cierre del tercer trimestre, un 11 % más interanual.",
+      "riesgo": "Normalizar las ganancias por desinversiones antes de extrapolarlas. Seguir el crecimiento de suscripciones y la conversión a caja.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/864749/000086474926000121/trmb-20261002.htm"
+    },
+    "DOV": {
+      "negocio": "Fabrica equipos, bombas, componentes y tecnología industrial. Vende repuestos, consumibles y servicios a través de cinco segmentos.",
+      "evento": "22 oct. 2026 · Dover proyectó para 2026 un crecimiento orgánico de ventas del 5 % al 6 %.",
+      "riesgo": "Separar el crecimiento orgánico de las adquisiciones y revisar pedidos, márgenes y generación de caja con menor demanda industrial.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/29905/000002990526000032/a202610228-kexhibit991pr.htm"
+    },
+    "FDS": {
+      "negocio": "Provee datos de mercados, análisis y herramientas de trabajo por suscripción a gestoras, bancos y asesores financieros.",
+      "evento": "17 dic. 2026 · El calendario de la empresa incluye la presentación de resultados del primer trimestre fiscal 2027.",
+      "riesgo": "Vigilar retención, crecimiento del valor de suscripciones y presión competitiva. La holgura sobre el mínimo del filtro es baja.",
+      "enlace": "https://investor.factset.com/news-releases/news-release-details/factset-schedules-first-quarter-2027-earnings-call",
+      "enlace_negocio": "https://www.sec.gov/Archives/edgar/data/1013237/000162828026066391/fds-20260831.htm"
+    },
+    "POOL": {
+      "nombre": "Pool Corporation",
+      "negocio": "Distribuye al por mayor productos para construir, mantener y renovar piscinas. Su catálogo incluye bombas, filtros, calefactores, productos químicos y repuestos. También vende insumos de riego y jardinería.",
+      "clientes": "Vende a instaladores, empresas de mantenimiento y tiendas especializadas. Por ejemplo, un técnico puede comprarle una bomba de reemplazo y luego instalarla en la piscina de su cliente. Al cierre de 2025 tenía 456 centros de venta en Norteamérica, Europa y Australia.",
+      "ingresos": "Compra a fabricantes y revende a través de su red de centros, que mantiene inventario cerca de sus clientes. Para 2025, estimó que el 64 % de las ventas netas provenía de productos de mantenimiento y reparaciones menores, y el 22 % de renovaciones y mejoras. Las piscinas ya instaladas necesitan insumos y repuestos aunque se construyan menos piscinas nuevas.",
+      "riesgo": "El clima puede acortar la temporada de piscinas y las tasas altas pueden aplazar obras nuevas y renovaciones. En 2025 concentró el 61 % de sus ventas netas entre el segundo y el tercer trimestre. Conviene seguir el margen bruto y el inventario al comparar temporadas.",
+      "fuente_negocio": "Informe anual 2025 (10-K, SEC)",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/945841/000119312526074833/pool-20251231.htm"
+    },
+    "NEU": {
+      "nombre": "NewMarket Corporation",
+      "negocio": "Es un grupo químico especializado en aditivos que mejoran el rendimiento de lubricantes y combustibles. A través de Afton Chemical desarrolla mezclas que se incorporan a aceites de motor, fluidos de transmisión, lubricantes industriales, gasolina y diésel. También vende materiales especializados para las industrias aeroespacial y de defensa mediante AMPAC y Calca.",
+      "clientes": "Sus clientes de aditivos incluyen petroleras, refinerías y fabricantes independientes de lubricantes. Por ejemplo, un fabricante mezcla un aditivo de Afton con un aceite base para que el lubricante final cumpla las especificaciones de un motor o equipo industrial.",
+      "ingresos": "En 2025, los aditivos representaron alrededor del 93 % de las ventas netas. Los lubricantes aportaron US$2.156 millones en ventas de aditivos y los combustibles US$378 millones. Los materiales especializados aportaron US$182 millones.",
+      "riesgo": "El volumen de aditivos y el costo de las materias primas tienen un efecto directo en el margen. En 2025, las ventas de aditivos bajaron un 3,9 % frente a 2024, principalmente por menores volúmenes. Los materiales especializados crecieron y Calca se incorporó en octubre de 2025.",
+      "fuente_negocio": "Informe anual 2025 (10-K, SEC)",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1282637/000128263726000005/neu-20251231.htm"
+    },
+    "GRBK": {
+      "nombre": "Green Brick Partners",
+      "negocio": "Construye y vende viviendas en Texas (Dallas-Fort Worth, Austin y Houston), Atlanta y la costa este de Florida. Compra el terreno, lo urbaniza y levanta las casas con siete marcas de constructoras. También ofrece a sus compradores crédito hipotecario, gestión de títulos y seguros.",
+      "clientes": "Vende a familias que compran su vivienda, desde la primera casa hasta residencias de lujo. Por ejemplo, su marca Trophy ofrece casas desde unos US$250 mil para quienes compran por primera vez, y varias están listas para mudarse pronto.",
+      "ingresos": "Casi todo proviene de la entrega de casas terminadas. En 2025 entregó 3.943 viviendas, a un precio promedio de US$530 mil, por US$2.091 millones. La venta de terrenos y lotes aportó solo US$7 millones.",
+      "riesgo": "Depende de las tasas hipotecarias y de pocas zonas de Estados Unidos. En 2025 entregó un 4,2 % más de casas, pero con más descuentos: su margen bruto bajó de 33,8 % a 30,5 %. Las ventas firmadas y aún sin entregar cerraron el año un 28,5 % más bajas.",
+      "fuente_negocio": "Informe anual 2025 (10-K, SEC)",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1373670/000162828026011798/grbk-20251231.htm"
+    },
+    "PAG": {
+      "nombre": "Penske Automotive Group",
+      "negocio": "Es una red internacional de concesionarios de autos y camiones. Al cierre de 2025 operaba 365 concesionarios de autos, 148 en Estados Unidos y 217 en otros países, sobre todo en el Reino Unido. También tiene el 28,9 % de Penske Transportation Solutions, que arrienda camiones y presta servicios de logística.",
+      "clientes": "Vende autos a personas y empresas, y camiones a transportistas y flotas. Por ejemplo, alguien puede comprar un BMW en uno de sus locales, financiarlo ahí mismo y volver cada año a hacerle el mantenimiento. Las marcas prémium aportan el 71 % de las ventas de sus concesionarios de autos.",
+      "ingresos": "En 2025 vendió US$31.800 millones, y el 86 % provino de los concesionarios de autos. Gana poco en cada auto y más en el taller: el servicio y los repuestos para autos fueron el 10,6 % de las ventas y el 37,8 % de la ganancia bruta.",
+      "evento": "Oct. 2026 · Penske Corporation y Mitsui, que ya tenían cerca del 73 % de las acciones, acordaron comprar el resto a US$212 en efectivo por acción. Falta que lo aprueben los demás accionistas.",
+      "riesgo": "El acuerdo de compra fija el precio cerca de US$212, así que el margen de seguridad de esta ficha ya no se puede aprovechar: si la compra se cierra, cada acción recibe US$212 y deja de cotizar. Si se cae, vuelven a pesar los aranceles y la baja demanda de camiones.",
+      "fuente_negocio": "Informe anual 2025 (10-K, SEC)",
+      "enlace_negocio": "https://www.sec.gov/Archives/edgar/data/1019849/000162828026012830/pag-20251231.htm",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1019849/000114036126039664/ef20083688_8k.htm"
+    },
+    "SPCX": {
+      "nombre": "SpaceX",
+      "negocio": "Fabrica y lanza cohetes reutilizables, y opera Starlink, una red de internet con más de 11.100 satélites. También desarrolla inteligencia artificial: arrienda capacidad de cómputo y es dueña del asistente Grok, la herramienta de programación Cursor y la red social X. Cotiza en bolsa desde junio de 2026.",
+      "clientes": "Starlink tenía 13,6 millones de suscriptores al 30 de septiembre de 2026, además de empresas y gobiernos. Por ejemplo, una casa rural sin fibra óptica puede conectarse con una antena y un plan mensual. Sus cohetes llevan al espacio satélites y misiones de empresas y de agencias públicas.",
+      "ingresos": "Entre enero y septiembre de 2026 ingresó US$27.083 millones, casi el doble que un año antes. Starlink y la conectividad aportaron el 47 %, la inteligencia artificial el 40 % y el negocio espacial el 12 %.",
+      "riesgo": "Perdió US$413 millones entre enero y septiembre de 2026, aunque ganó dinero en el tercer trimestre. Invirtió US$48.069 millones en esos nueve meses, la mayor parte en inteligencia artificial. Un solo cliente de ese negocio aportó el 24 % de los ingresos. Además, evalúa una posible fusión con Tesla, sin acuerdo todavía.",
+      "fuente_negocio": "Informe trimestral al 30-09-2026 (10-Q, SEC)",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/1181412/000162828026066880/spcx-20260930.htm"
+    },
+    "NKE": {
+      "negocio": "Diseña y comercializa calzado, ropa y equipamiento deportivo en tiendas propias, canales digitales y distribuidores.",
+      "evento": "Oct. 2026 · El 10-Q presenta ventas de NIKE Direct por US$4.100 millones en el primer trimestre fiscal 2027, frente a US$4.500 millones un año antes.",
+      "riesgo": "El margen del filtro está justo en el umbral. Seguir recuperación de ventas directas, inventarios, descuentos y márgenes.",
+      "enlace": "https://www.sec.gov/Archives/edgar/data/320187/000032018726000193/nke-20260831.htm"
+    }
+  },
+  "notas": [
+    {"ticker":"HUBB","fecha":"2026-12-07","firma":"JP Morgan","accion":"Sube la calificación","calificacion":"Overweight","objetivo_previo":470,"objetivo":542,"fuente":"Benzinga","enlace":"https://www.benzinga.com/analyst-stock-ratings?tickers=HUBB"},
+    {"ticker":"PHM","fecha":"2026-02-03","firma":"JP Morgan","accion":"Reduce el objetivo","calificacion":"Overweight","objetivo_previo":149,"objetivo":131,"fuente":"MarketBeat","enlace":"https://www.marketbeat.com/stocks/NYSE/PHM/forecast/"},
+    {"ticker":"PHM","fecha":"2026-12-09","firma":"Citigroup","accion":"Sube la calificación","calificacion":"Buy","objetivo_previo":127,"objetivo":161,"fuente":"MarketBeat","enlace":"https://www.marketbeat.com/stocks/NYSE/PHM/forecast/"},
+    {"ticker":"ADBE","fecha":"2026-12-10","firma":"JP Morgan","accion":"Reduce el objetivo","calificacion":"Overweight","objetivo_previo":270,"objetivo":250,"fuente":"Benzinga","enlace":"https://www.benzinga.com/quote/ADBE/sentiment"},
+    {"ticker":"TRMB","fecha":"2026-11-05","firma":"JP Morgan","accion":"Reduce el objetivo","calificacion":null,"objetivo_previo":75,"objetivo":73,"fuente":"Investing.com","enlace":"https://www.investing.com/equities/trimble-navigation-ltd-consensus-estimates"},
+    {"ticker":"DOV","fecha":"2026-12-07","firma":"JP Morgan","accion":"Inicia cobertura","calificacion":"Neutral","objetivo_previo":null,"objetivo":214,"fuente":"MarketBeat","enlace":"https://www.marketbeat.com/stocks/NYSE/DOV/forecast/"},
+    {"ticker":"FDS","fecha":"2026-12-10","firma":"Morgan Stanley","accion":"Sube el objetivo","calificacion":"Equal Weight","objetivo_previo":321,"objetivo":340,"fuente":"MarketBeat","enlace":"https://www.marketbeat.com/stocks/NYSE/FDS/forecast/"},
+    {"ticker":"NKE","fecha":"2026-12-09","firma":"JP Morgan","accion":"Reduce el objetivo","calificacion":"Underweight","objetivo_previo":38,"objetivo":35,"fuente":"TheFly / TipRanks","enlace":"https://www.tipranks.com/news/the-fly/nike-price-target-lowered-to-35-from-38-at-jpmorgan-thefly-news"}
+  ]
+}

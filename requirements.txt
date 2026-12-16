@@ -1,0 +1,16 @@
+# Desde las versiones con las que se probó el proyecto (Python 3.12) hasta antes de la siguiente que puede traer cambios
+# incompatibles. yfinance queda sin tope: si Yahoo cambia su sitio, hay que actualizarlo.
+yfinance>=1.8
+pandas>=3.1,<4
+numpy>=2.5,<3
+scipy>=1.18,<2
+statsmodels>=0.15,<0.16
+arch>=9.0,<10
+matplotlib>=3.11,<4
+lxml>=6.2,<7
+streamlit>=1.68,<2
+pypdf>=7.4,<8
+python-calamine>=0.10,<0.11
+pyarrow>=26.0,<27
+ctranslate2>=4.6,<5
+sentencepiece>=0.2,<0.3

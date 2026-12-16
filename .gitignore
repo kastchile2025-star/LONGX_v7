@@ -1,0 +1,25 @@
+# Entorno virtual y caché de Python
+.venv/
+__pycache__/
+.ruff_cache/
+*.py[cod]
+
+# Datos descargados y resultados: el modelo los regenera en cada corrida
+datos/cache/
+salidas/
+# Registro local de las proyecciones de cada día (lo escribe el panel)
+datos/seguimiento/
+# Informes y cartas de Berkshire Hathaway (se descargan con berkshire.py) y libros agregados con --libro, que
+# tienen derechos de autor: quedan solo en este equipo
+datos/berkshire/
+# Estados financieros y precios del buscador de oportunidades: se descargan con oportunidades.py
+datos/oportunidades/
+# Historia del mercado de Shiller y FRED (la baja mercado.py) y tu lista de seguimiento, que es personal
+datos/mercado/
+datos/lista/
+datos/estrategia/
+datos/portafolio/
+
+# Configuración local
+.streamlit/secrets.toml
+.claude/settings.local.json

@@ -1,0 +1,1255 @@
+"""
+Gráficos interactivos (Apache ECharts) del panel de Streamlit (app_pages/).
+
+Cada función devuelve (opción, alt): la opción de ECharts como dict, con los datos en un DataFrame dentro de
+`dataset.source` (Streamlit lo envía como Arrow y el botón "Show data" lo muestra como tabla), y una descripción
+corta para lectores de pantalla.
+
+Colores: las series sin color propio toman la paleta del tema, en orden (.streamlit/config.toml). La primera
+posición de esa paleta es el color del texto, así que la primera serie de cada gráfico (BTC hoy o el ciclo en
+curso) sale en tinta en modo claro y en modo oscuro; los análogos siguen el orden fijo de la paleta. Los ciclos
+anteriores de los relojes llevan color propio (verde y violeta), distinto del de los análogos. Las etiquetas
+de las marcas y del final de las líneas usan el color de texto del tema.
+"""
+import numpy as np
+import pandas as pd
+
+import modelo_btc_macro as mb
+
+# Ciclos anteriores en los relojes, con el tono de cada modo (posiciones 7 y 8 de la paleta de config.toml)
+COLORES_CICLO = {"light": {"2016": "#008a17", "2020": "#6a4ce2"},
+                 "dark": {"2016": "#0aac23", "2020": "#9887ef"}}
+
+# Paleta por modo (misma que .streamlit/config.toml). Escenarios: azul, verde agua y naranja, validados juntos
+# (con "macro real" en violeta) para daltonismo en los dos modos; el verde agua y el naranja quedan bajo 3:1 sobre
+# blanco, así que cada línea lleva su etiqueta al final y el botón "Show data" da la tabla.
+PALETA = {
+    "light": {"tinta": "#191919", "secundaria": "#666666", "eje": "#c2c2c2", "superficie": "#ffffff",
+              "base": "#257de0", "alcista": "#00b894", "bajista": "#f47230", "macro": "#6a4ce2",
+              "verde": "#008a17", "violeta": "#6a4ce2", "rojo": "#ec4647", "amarillo": "#f2a600"},
+    "dark": {"tinta": "#efefef", "secundaria": "#9c9c9c", "eje": "#474747", "superficie": "#191919",
+             "base": "#338ced", "alcista": "#00a888", "bajista": "#e76624", "macro": "#9887ef",
+             "verde": "#0aac23", "violeta": "#9887ef", "rojo": "#eb6263", "amarillo": "#d28e05"},
+}
+
+ALTO = 440  # px de cada gráfico
+
+_LINEA = {"type": "line", "showSymbol": False, "triggerLineEvent": True, "emphasis": {"focus": "series"}}
+_ZOOM = [{"type": "inside"}, {"type": "slider", "height": 18, "bottom": 8}]
+_REJILLA = {"top": 64, "bottom": 44, "right": 64}
+
+
+def _eje_x(nombre, minimo, formato, maximo=None):
+    eje = {"type": "value", "min": minimo, "name": nombre, "nameLocation": "middle", "nameGap": 28,
+           "axisPointer": {"label": {"formatter": formato}}}
+    if maximo is not None:
+        eje["max"] = maximo
+    return eje
+
+
+def abanico(an, metodo):
+    """Trayectorias de los análogos (por estado del mercado o por forma reciente), reescaladas para que su día 0
+    coincida con el precio de hoy, junto a BTC en la ventana reciente."""
+    cam = an["caminos_estado"] if metodo == "estado" else an["caminos"]
+    hoy_p, piso = float(an["hoy_p"]), float(an["minimo_actual"])
+    nombre_hoy = f"BTC, últimos {an['ventana']} días"
+    df = pd.concat([an["camino_hoy"].rename(nombre_hoy), cam], axis=1).round(0).rename_axis("Día").reset_index()
+    dia_fin = int(df["Día"].max())
+
+    hoy = {**_LINEA, "name": nombre_hoy, "encode": {"x": "Día", "y": nombre_hoy}, "lineStyle": {"width": 3}, "z": 3,
+           "markLine": {"symbol": "none", "silent": True, "data": [
+               {"xAxis": 0, "label": {"formatter": f"Hoy · ${hoy_p:,.0f}", "position": "end"}},
+               {"yAxis": round(piso), "label": {"formatter": f"Mínimo del ciclo ${piso:,.0f}",
+                                                 "position": "insideStartTop"}},
+           ]}}
+    # Resumen en un solo punto: la mediana de los análogos al final (una mediana punto a punto salta entre líneas)
+    finales = cam.iloc[-1].dropna() if len(cam.columns) else pd.Series(dtype=float)
+    med = float(np.exp(np.log(finales).median())) if len(finales) else None
+    if med is not None:
+        hoy["markPoint"] = {"symbol": "circle", "symbolSize": 10, "data": [{
+            "name": f"Mediana de los análogos a {dia_fin} días", "coord": [dia_fin, round(med)],
+            "label": {"formatter": f"Mediana a {dia_fin} días\n${med:,.0f} ({med / hoy_p - 1:+.0%})",
+                      "position": "top"}}]}
+    series = [hoy] + [{**_LINEA, "name": c, "encode": {"x": "Día", "y": c}, "lineStyle": {"width": 1.5}}
+                      for c in cam.columns]
+
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": _REJILLA,
+        "xAxis": _eje_x("Días desde la fecha análoga (0 = hoy)", int(df["Día"].min()), "Día %d", dia_fin),
+        # El eje sigue a los datos visibles: al acercar un tramo con el zoom, se reajusta
+        "yAxis": {"type": "value", "min": "dataMin", "max": "dataMax",
+                  "axisLabel": {"formatter": "dollar", "showMinLabel": False, "showMaxLabel": False},
+                  "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _ZOOM,
+        "series": series,
+    }
+    que = "estado del mercado" if metodo == "estado" else f"forma de los últimos {an['ventana']} días"
+    alt = f"Trayectorias de los {len(cam.columns)} análogos por {que}, reescaladas al precio de hoy"
+    if med is not None:
+        alt += f"; su mediana a {dia_fin} días es {med / hoy_p - 1:+.0%}"
+    return opcion, alt
+
+
+def reloj(an, cual, tema=None):
+    """Reloj del ciclo: cada ciclo desde su ATH (caída desde el máximo) o desde su halving (múltiplo del precio de
+    ese día), con el mínimo de cada ciclo y el punto de hoy. `tema` ("light"/"dark") elige el tono de los ciclos."""
+    ath = cual == "ATH"
+    escala = 1 if ath else 30.44
+    eje = "Días desde el ATH" if ath else "Meses desde el halving"
+    curvas, marcas, dias = an["curvas"][cual], an["marcas"][cual], an["dias"][cual]
+    claves = sorted(curvas, key=lambda k: ("actual" not in k, k))  # el ciclo en curso primero: va en tinta
+    nombre = {k: f"Ciclo {k[:4]}" + (" (en curso)" if "actual" in k else "") for k in claves}
+    df = pd.DataFrame({nombre[k]: np.exp(curvas[k]) - (1 if ath else 0) for k in claves}).round(4)
+    df.insert(0, eje, df.index if ath else (df.index / escala).round(2))
+    colores = COLORES_CICLO["dark" if tema == "dark" else "light"]
+    formato = "percent" if ath else "×%.2f"
+    x_hoy = dias / escala
+
+    series = []
+    for k in claves:
+        actual = "actual" in k
+        xm, ym, confirmado = marcas[k]
+        y_min = ym - 1 if ath else ym
+        valor = f"{y_min:+.0%}" if ath else f"×{y_min:.2f}"
+        s = {**_LINEA, "name": nombre[k], "encode": {"x": eje, "y": nombre[k]},
+             "lineStyle": {"width": 3 if actual else 1.5}, "z": 3 if actual else 2,
+             "endLabel": {"show": True, "formatter": k[:4] + (" (en curso)" if actual else "")},
+             # Mínimo del ciclo: la etiqueta del ciclo en curso queda fija; las de los anteriores (que caen cerca
+             # unas de otras) aparecen al pasar el cursor por el triángulo
+             "markPoint": {"symbol": "triangle", "symbolSize": 12, "label": {"show": actual, "position": "bottom"},
+                           "emphasis": {"label": {"show": True}}, "data": [{
+                               "name": "Mínimo del ciclo", "coord": [round(xm / escala, 2), round(float(y_min), 4)],
+                               "label": {"formatter": f"Mín. {valor}" + ("" if confirmado else " (sin confirmar)")}}]}}
+        if actual:
+            s["markLine"] = {"symbol": "none", "silent": True, "data": [{"xAxis": round(x_hoy, 2), "label": {
+                "formatter": f"Hoy: día {dias}" if ath else f"Hoy: mes {x_hoy:.1f}", "position": "end"}}]}
+        elif k[:4] in colores:
+            s["itemStyle"] = {"color": colores[k[:4]]}
+        series.append(s)
+
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": formato},
+        "grid": _REJILLA,
+        "xAxis": _eje_x("Días desde el máximo del ciclo (ATH)" if ath else "Meses desde el halving", 0,
+                        "Día %d" if ath else "Mes %.1f"),
+        "yAxis": ({"type": "value", "axisLabel": {"formatter": "percent"}} if ath else
+                  {"type": "log", "logBase": 2, "axisLabel": {"formatter": "×{value}"}})
+                 | {"axisPointer": {"label": {"formatter": formato}}},
+        "dataZoom": _ZOOM,
+        "series": series,
+    }
+    y_hoy = float(np.exp(curvas[claves[0]].iloc[-1]))
+    rel = an["relojes"][an["relojes"]["Reloj"] == f"Días desde el {cual}"]
+    pasados = int((rel["Meses desde el mínimo"] > 0).sum())
+    hoy = (f"Caída desde el ATH en cada ciclo: hoy {y_hoy - 1:+.0%} a {dias} días del máximo" if ath else
+           f"Precio como múltiplo del día del halving en cada ciclo: hoy ×{y_hoy:.2f} en el mes {x_hoy:.1f}")
+    alt = f"{hoy}; en ese punto, el mínimo ya había pasado en {pasados} de {len(rel)} ciclos anteriores"
+    return opcion, alt
+
+
+# ------------------------------------------------------------------------------
+# Gráfico principal y gráficos de cada módulo (antes en matplotlib)
+# ------------------------------------------------------------------------------
+def _pal(tema):
+    return PALETA["dark" if tema == "dark" else "light"]
+
+
+def color_escenario(nombre, tema):
+    """Color de un escenario por su primera palabra (Base, Alcista, Bajista); cualquier otro va en violeta."""
+    p = _pal(tema)
+    return p[{"Base": "base", "Alcista": "alcista", "Bajista": "bajista"}.get(nombre.split(" ")[0], "macro")]
+
+
+def _iso(f):
+    return f"{pd.Timestamp(f):%Y-%m-%d}"
+
+
+def _vertical(x, texto, p, posicion="end"):
+    return {"xAxis": _iso(x), "label": {"formatter": texto, "position": posicion, "color": p["secundaria"]},
+            "lineStyle": {"color": p["eje"], "type": "solid", "width": 1}}
+
+
+def _zoom_desde(inicio):
+    """dataZoom que arranca mostrando desde `inicio` (el resto de la historia queda a un arrastre)."""
+    return [{"type": "inside", "startValue": _iso(inicio)},
+            {"type": "slider", "height": 18, "bottom": 8, "startValue": _iso(inicio)}]
+
+
+def _marcas_cruce(estado, serie, color, p):
+    """Triángulos en los meses en que la trayectoria cambia de régimen técnico (▲ cruce dorado, ▼ de la muerte)."""
+    cambios = estado.diff().fillna(0)
+    datos = []
+    for f, c in cambios[cambios != 0].items():
+        tipo = "Cruce dorado" if c < 0 else "Cruce de la muerte"
+        datos.append({"name": tipo, "coord": [_iso(f), round(float(serie[f]))], "symbolRotate": 0 if c < 0 else 180,
+                      "label": {"formatter": f"{tipo} proyectado · {f:%m-%Y}"}})
+    return {"symbol": "triangle", "symbolSize": 12,
+            "itemStyle": {"color": color, "borderColor": p["superficie"], "borderWidth": 2},
+            "label": {"show": False, "position": "top", "color": p["tinta"]}, "emphasis": {"label": {"show": True}},
+            "data": datos}
+
+
+def proyeccion(btc, proy, sigma, ultimo_dia, tema, estados=None, macro_real=None, meses_hist=24):
+    """Gráfico principal: BTC real (diario) y las trayectorias proyectadas desde el ancla, con la banda ±1σ del
+    escenario base. Con un ancla pasada se ve si la proyección se fue cumpliendo."""
+    p = _pal(tema)
+    kb = mb.clave_base(proy)
+    base = proy[kb]
+    ancla, fin_proy = base.index[0], base.index[-1]
+    inicio = ancla - pd.DateOffset(months=meses_hist)
+    idx = pd.date_range(inicio, max(fin_proy, ultimo_dia), freq="D")
+    df = pd.DataFrame(index=idx)
+    df["BTC real"] = btc.loc[inicio:ultimo_dia].reindex(idx)
+    for k, s in proy.items():
+        df[k] = mb.a_diario(s).reindex(idx)
+    bd, sd = mb.a_diario(base), mb.sigma_diaria(sigma.reindex(base.index))
+    df["Banda inferior"] = (bd * np.exp(-sd)).reindex(idx)
+    df["Banda superior"] = (bd * np.exp(sd)).reindex(idx)
+    df["Ancho de banda"] = df["Banda superior"] - df["Banda inferior"]
+    if macro_real is not None:
+        df["Con la macro real"] = mb.a_diario(macro_real).reindex(idx)
+    df = df.round(0).rename_axis("Fecha").reset_index()
+
+    verticales = [_vertical(ancla, f"Ancla {ancla:%m-%Y}", p)]
+    if (ultimo_dia - ancla).days > 45 and ultimo_dia < idx[-1]:
+        verticales.append(_vertical(ultimo_dia, "Hoy", p))
+    series = [{**_LINEA, "name": "BTC real", "encode": {"x": "Fecha", "y": "BTC real"}, "z": 5,
+               "lineStyle": {"width": 2, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+               "markLine": {"symbol": "none", "silent": True, "data": verticales}},
+              # Banda: límite inferior invisible + ancho apilado encima (el tooltip muestra ambos límites)
+              {"type": "line", "name": "Banda inferior", "stack": "banda", "showSymbol": False, "silent": True,
+               "encode": {"x": "Fecha", "y": "Banda inferior"}, "lineStyle": {"opacity": 0},
+               "tooltip": {"show": False}, "emphasis": {"disabled": True}},
+              {"type": "line", "name": "Banda ±1σ", "stack": "banda", "showSymbol": False, "silent": True,
+               "encode": {"x": "Fecha", "y": "Ancho de banda", "tooltip": ["Banda inferior", "Banda superior"]},
+               "lineStyle": {"opacity": 0}, "itemStyle": {"color": p["base"]},
+               "areaStyle": {"color": p["base"], "opacity": 0.13}, "emphasis": {"disabled": True}}]
+    for k, s in proy.items():
+        color = color_escenario(k, tema)
+        serie = {**_LINEA, "name": k, "encode": {"x": "Fecha", "y": k}, "z": 4,
+                 "lineStyle": {"width": 2, "type": "dashed", "color": color}, "itemStyle": {"color": color},
+                 "endLabel": {"show": True, "formatter": f"{k.split(' ')[0]} ${s.iloc[-1]:,.0f}", "color": p["tinta"]},
+                 "labelLayout": {"moveOverlap": "shiftY"}}
+        if estados is not None and k in estados:
+            serie["markPoint"] = _marcas_cruce(estados[k], s, color, p)
+        series.append(serie)
+    leyenda = ["BTC real", *proy, "Banda ±1σ"]
+    if macro_real is not None:
+        series.append({**_LINEA, "name": "Con la macro real", "encode": {"x": "Fecha", "y": "Con la macro real"}, "z": 4,
+                       "lineStyle": {"width": 2, "type": "dotted", "color": p["macro"]}, "itemStyle": {"color": p["macro"]},
+                       "endLabel": {"show": True, "formatter": f"Macro real ${macro_real.iloc[-1]:,.0f}",
+                                    "color": p["tinta"]},
+                       "labelLayout": {"moveOverlap": "shiftY"}})
+        leyenda.append("Con la macro real")
+
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0, "data": leyenda},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": {"top": 56, "bottom": 56, "left": 72, "right": 140},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "scale": True, "axisLabel": {"formatter": "dollar"},
+                  "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _ZOOM,
+        "series": series,
+    }
+    alt = (f"BTC real y proyección a 12 meses desde el cierre de {ancla:%m-%Y}: "
+           + ", ".join(f"{k} ${s.iloc[-1]:,.0f}" for k, s in proy.items())
+           + f"; banda ±1σ del escenario base entre ${bd.iloc[-1] * np.exp(-sd.iloc[-1]):,.0f} y "
+             f"${bd.iloc[-1] * np.exp(sd.iloc[-1]):,.0f}")
+    return opcion, alt
+
+
+def _iso_hora(f):
+    return f"{pd.Timestamp(f):%Y-%m-%dT%H:%M:%S}"
+
+
+# Líneas diarias en un gráfico con BTC en velas intradía: en las filas intermedias no tienen dato, así que se unen
+_DIARIA = {**_LINEA, "connectNulls": True}
+
+
+def _btc_actual(precio_diario, intradia, inicio, intervalo="4h"):
+    """Nombre y serie de BTC para los gráficos de comparación: velas intradía si las hay, si no, cierres diarios."""
+    if intradia is not None and len(intradia):
+        return f"BTC actual · {intervalo}", intradia.loc[inicio:]
+    return "BTC actual · diario", precio_diario.loc[inicio:]
+
+
+def comparacion_ciclo(comp, tema, dias_previos=60, intradia=None):
+    """BTC del ciclo en curso (con el precio en vivo) frente a un ciclo anterior: ese ciclo alineado por su ATH y
+    reescalado al ATH actual, y los caminos que seguiría BTC desde hoy si lo repitiera (misma caída y forma más
+    parecida), con sus mínimos y las fechas de cada caída sombreadas. Escala logarítmica: un mismo % mide lo mismo.
+    BTC va en velas de 4 h si se entrega `intradia` (con el precio en vivo al final); el ciclo anterior y los caminos,
+    en cierres diarios."""
+    p = _pal(tema)
+    et, hoy, ahora = comp["etiqueta"], comp["hoy"], comp["precio_hoy"]
+    inicio = comp["ath"] - pd.Timedelta(days=dias_previos)
+    n_btc, btc = _btc_actual(comp["precio"], intradia, inicio)
+    nombre_al = f"{et} alineado por ATH · diario"
+    cols = {n_btc: btc, nombre_al: comp["alineado"]}
+    for lec in comp["lecturas"].values():
+        cols[lec["nombre"]] = lec["camino"]
+    df = pd.DataFrame(cols).loc[inicio:].round(0).rename_axis("Fecha").reset_index()
+
+    min_al = comp["minimos"].iloc[1]
+    series = [
+        {**_LINEA, "name": n_btc, "encode": {"x": "Fecha", "y": n_btc}, "z": 5,
+         "lineStyle": {"width": 1.5, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+         "markPoint": {"symbol": "circle", "symbolSize": 11, "data": [{
+             "name": "Ahora", "coord": [_iso_hora(comp["momento"]), round(ahora)],
+             "itemStyle": {"color": p["tinta"], "borderColor": p["superficie"], "borderWidth": 2},
+             "label": {"formatter": f"Ahora ${ahora:,.0f}\n{comp['momento']:%H:%M} UTC", "position": "left",
+                       "color": p["tinta"], "fontWeight": "bold"}}]},
+         "markLine": {"symbol": "none", "silent": True, "data": [
+             _vertical(hoy, "Hoy", p),
+             {"yAxis": round(comp["min_actual"]), "lineStyle": {"color": p["eje"], "type": "dashed", "width": 1},
+              "label": {"formatter": f"Mínimo del ciclo ${comp['min_actual']:,.0f} ({comp['f_min_actual']:%d-%m-%Y})",
+                        "position": "insideStartTop", "color": p["secundaria"]}}]}},
+        {**_DIARIA, "name": nombre_al, "encode": {"x": "Fecha", "y": nombre_al},
+         "lineStyle": {"width": 1.5, "type": "dotted", "color": p["secundaria"]}, "itemStyle": {"color": p["secundaria"]},
+         "markPoint": {"symbol": "triangle", "symbolSize": 11, "symbolRotate": 180,
+                       "itemStyle": {"color": p["secundaria"]},
+                       "label": {"show": False, "position": "bottom", "color": p["tinta"]},
+                       "emphasis": {"label": {"show": True}},
+                       "data": [{"name": f"Mínimo de {et}", "coord": [_iso(min_al["Fecha"]), round(min_al["Precio mínimo"])],
+                                 "label": {"formatter": f"Mínimo de {et} en este reloj: ${min_al['Precio mínimo']:,.0f}"}}]}},
+    ]
+    colores = {"caida": p["bajista"], "forma": p["violeta"]}
+    cortos = {"caida": "Misma caída", "forma": "Forma"}
+    for clave, lec in comp["lecturas"].items():
+        color = colores[clave]
+        caidas = [[{"name": f"{cortos[clave]}: caída {v1 / v0 - 1:+.0%} · {a:%d-%m-%Y} → {b:%d-%m-%Y}", "xAxis": _iso(a)},
+                   {"xAxis": _iso(b)}] for a, b, v0, v1 in lec["caidas"]]
+        series.append({
+            **_DIARIA, "name": lec["nombre"], "encode": {"x": "Fecha", "y": lec["nombre"]}, "z": 4,
+            "lineStyle": {"width": 2, "type": "dashed", "color": color}, "itemStyle": {"color": color},
+            "endLabel": {"show": True, "formatter": cortos[clave], "color": p["tinta"]},
+            "labelLayout": {"moveOverlap": "shiftY"},
+            "markPoint": {"symbol": "triangle", "symbolSize": 13, "symbolRotate": 180,
+                          "itemStyle": {"color": color, "borderColor": p["superficie"], "borderWidth": 2},
+                          "label": {"position": "bottom", "color": p["tinta"]},
+                          "data": [{"name": "Mínimo", "coord": [_iso(lec["f_minimo"]), round(lec["minimo"])],
+                                    "label": {"formatter": f"Mín. ${lec['minimo']:,.0f}\n{lec['f_minimo']:%d-%m-%Y}"}}]},
+            # Fechas de cada caída: franja vertical; su rótulo aparece al pasar el cursor
+            "markArea": {"itemStyle": {"color": color, "opacity": 0.09},
+                         "label": {"show": False, "position": "insideTop", "color": p["tinta"]},
+                         "emphasis": {"label": {"show": True}}, "data": caidas}})
+
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": {"top": 56, "bottom": 56, "left": 72, "right": 110},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "log", "logBase": 10, "min": "dataMin", "max": "dataMax",
+                  "axisLabel": {"formatter": "dollar"}, "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _ZOOM,
+        "series": series,
+    }
+    lc, lf = comp["lecturas"]["caida"], comp["lecturas"]["forma"]
+    alt = (f"BTC del ciclo en curso, ahora ${ahora:,.0f}, frente a {et} alineado por su ATH; si repitiera {et} desde "
+           f"hoy, el mínimo sería ${lc['minimo']:,.0f} ({lc['f_minimo']:%m-%Y}) por la misma caída y "
+           f"${lf['minimo']:,.0f} ({lf['f_minimo']:%m-%Y}) por la forma más parecida")
+    return opcion, alt
+
+
+def capitulacion_ciclo(v2, tema, dias_vista=200, intradia=None):
+    """v2: el ciclo de referencia desplazado para que su capitulación quede justo antes de hoy. Antes de hoy, su
+    camino sobre el de BTC (¿calza la caída previa?); desde hoy, lo que seguiría si se repitiera, con las fechas de
+    cada caída y el mínimo. Escala logarítmica. Arranca mostrando los últimos `dias_vista` días (zoom para ver más).
+    BTC va en velas de 4 h si se entrega `intradia`; el ciclo de referencia, en cierres diarios."""
+    p = _pal(tema)
+    et, hoy, ahora = v2["etiqueta"], v2["hoy"], v2["precio_hoy"]
+    n_pasado, n_futuro = f"{et} desplazado (antes de hoy) · diario", f"Si sigue como {et} (desde hoy) · diario"
+    inicio = v2["ath"] - pd.Timedelta(days=60)
+    n_btc, btc = _btc_actual(v2["precio"], intradia, inicio)
+    df = (pd.DataFrame({n_btc: btc, n_pasado: v2["pasado"], n_futuro: v2["futuro"]})
+          .loc[inicio:].round(0).rename_axis("Fecha").reset_index())
+
+    marcas = []
+    for f_mapa, precio, f_cap, r in v2["marcas"]:
+        if f_mapa < inicio or f_mapa > hoy:
+            continue
+        elegida = f_cap == v2["capitulacion"]
+        marcas.append({"name": "Capitulación", "coord": [_iso(f_mapa), round(float(precio))], "symbolRotate": 180,
+                       "itemStyle": {"color": p["violeta"] if elegida else p["secundaria"]},
+                       "label": {"show": elegida, "formatter": f"Capitulación {et}\n{f_cap:%d-%m-%Y} ({r:+.0%})"}})
+    caidas = [[{"name": f"Caída {v1 / v0 - 1:+.0%} · {a:%d-%m-%Y} → {b:%d-%m-%Y}", "xAxis": _iso(a)}, {"xAxis": _iso(b)}]
+              for a, b, v0, v1 in v2["caidas"]]
+    series = [
+        {**_LINEA, "name": n_btc, "encode": {"x": "Fecha", "y": n_btc}, "z": 5,
+         "lineStyle": {"width": 1.5, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+         "markPoint": {"symbol": "circle", "symbolSize": 11, "data": [{
+             "name": "Ahora", "coord": [_iso_hora(v2["momento"]), round(ahora)],
+             "itemStyle": {"color": p["tinta"], "borderColor": p["superficie"], "borderWidth": 2},
+             "label": {"formatter": f"Ahora ${ahora:,.0f}\n{v2['momento']:%H:%M} UTC", "position": "left",
+                       "color": p["tinta"], "fontWeight": "bold"}}]},
+         "markLine": {"symbol": "none", "silent": True, "data": [
+             _vertical(hoy, "Hoy", p),
+             {"yAxis": round(v2["min_actual"]), "lineStyle": {"color": p["eje"], "type": "dashed", "width": 1},
+              "label": {"formatter": f"Mínimo del ciclo ${v2['min_actual']:,.0f} ({v2['f_min_actual']:%d-%m-%Y})",
+                        "position": "insideStartTop", "color": p["secundaria"]}}]}},
+        {**_DIARIA, "name": n_pasado, "encode": {"x": "Fecha", "y": n_pasado}, "z": 4,
+         "lineStyle": {"width": 2, "type": "dotted", "color": p["violeta"]}, "itemStyle": {"color": p["violeta"]},
+         "markPoint": {"symbol": "triangle", "symbolSize": 13, "data": marcas,
+                       "label": {"position": "top", "color": p["tinta"]}, "emphasis": {"label": {"show": True}}}},
+        {**_DIARIA, "name": n_futuro, "encode": {"x": "Fecha", "y": n_futuro}, "z": 4,
+         "lineStyle": {"width": 2, "type": "dashed", "color": p["bajista"]}, "itemStyle": {"color": p["bajista"]},
+         "endLabel": {"show": True, "formatter": f"Como {et}", "color": p["tinta"]},
+         "markPoint": {"symbol": "triangle", "symbolSize": 13, "symbolRotate": 180,
+                       "itemStyle": {"color": p["bajista"], "borderColor": p["superficie"], "borderWidth": 2},
+                       "label": {"position": "bottom", "color": p["tinta"]},
+                       "data": [{"name": "Mínimo", "coord": [_iso(v2["f_minimo"]), round(v2["minimo"])],
+                                 "label": {"formatter": f"Mín. ${v2['minimo']:,.0f}\n{v2['f_minimo']:%d-%m-%Y}"}}]},
+         "markArea": {"itemStyle": {"color": p["bajista"], "opacity": 0.09},
+                      "label": {"show": False, "position": "insideTop", "color": p["tinta"]},
+                      "emphasis": {"label": {"show": True}}, "data": caidas}},
+    ]
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": {"top": 56, "bottom": 56, "left": 72, "right": 110},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "log", "logBase": 10, "min": "dataMin", "max": "dataMax",
+                  "axisLabel": {"formatter": "dollar"}, "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _zoom_desde(hoy - pd.Timedelta(days=dias_vista)),
+        "series": series,
+    }
+    alt = (f"BTC frente a {et} desplazado para que su capitulación del {v2['capitulacion']:%d-%m-%Y} quede "
+           f"{v2['desfase']} días antes de hoy (correlación {v2['correlacion']:.2f} en los últimos {v2['ventana']} "
+           f"días); si siguiera igual, el mínimo sería ${v2['minimo']:,.0f} el {v2['f_minimo']:%d-%m-%Y}")
+    return opcion, alt
+
+
+def rebote_ciclo(v3, tema, dias_antes=60, dias_despues=150, intradia=None):
+    """v3: BTC ya tocó su piso y rebota. El fondo de una capitulación del ciclo de referencia queda sobre el piso de
+    BTC, con sus variaciones escaladas para que el primer rebote llegue al objetivo; desde ahí, lo que seguiría si se
+    repitiera. Escala logarítmica. Arranca mostrando de `dias_antes` días antes de hoy a `dias_despues` después.
+    BTC va en velas de 4 h si se entrega `intradia`; el ciclo de referencia, en cierres diarios."""
+    p = _pal(tema)
+    et, hoy, ahora = v3["etiqueta"], v3["hoy"], v3["precio_hoy"]
+    piso, objetivo = v3["piso"], v3["objetivo"]
+    n_pasado, n_futuro = f"{et} hasta su fondo (desplazado) · diario", f"Si rebota como {et} · diario"
+    inicio = v3["ath"] - pd.Timedelta(days=60)
+    n_btc, btc = _btc_actual(v3["precio"], intradia, inicio)
+    df = (pd.DataFrame({n_btc: btc, n_pasado: v3["pasado"], n_futuro: v3["futuro"]})
+          .loc[inicio:].round(0).rename_axis("Fecha").reset_index())
+    color = p["alcista"]
+
+    def triangulo(nombre, f, v, texto, arriba):
+        return {"name": nombre, "coord": [_iso_hora(f), round(float(v))], "symbolRotate": 0 if arriba else 180,
+                "label": {"formatter": texto, "position": "top" if arriba else "bottom"}}
+
+    puntos = [triangulo("Rebote", v3["f_rebote"], objetivo, f"Rebote ${objetivo:,.0f}\n{v3['f_rebote']:%d-%m-%Y}", True)]
+    if v3["f_vuelta"] is not None:
+        puntos.append(triangulo("Vuelta abajo", v3["f_vuelta"], v3["vuelta"],
+                                f"${v3['vuelta']:,.0f}\n{v3['f_vuelta']:%d-%m-%Y}", False))
+    if v3["f_minimo"] not in (v3["f_vuelta"], v3["dia0"]):
+        puntos.append(triangulo("Mínimo", v3["f_minimo"], v3["minimo"],
+                                f"Mín. ${v3['minimo']:,.0f}\n{v3['f_minimo']:%d-%m-%Y}", False))
+    caidas = [[{"name": f"Caída {v1 / v0 - 1:+.0%} · {a:%d-%m-%Y} → {b:%d-%m-%Y}", "xAxis": _iso_hora(a)},
+               {"xAxis": _iso_hora(b)}] for a, b, v0, v1 in v3["caidas"]]
+    f_cap, p_cap = v3["marca_cap"]
+    horizontal = {"lineStyle": {"type": "dashed", "width": 1}, "label": {"position": "insideEndTop"}}
+    series = [
+        {**_LINEA, "name": n_btc, "encode": {"x": "Fecha", "y": n_btc}, "z": 5,
+         "lineStyle": {"width": 1.5, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+         "markPoint": {"symbol": "circle", "symbolSize": 11, "data": [{
+             "name": "Ahora", "coord": [_iso_hora(v3["momento"]), round(ahora)],
+             "itemStyle": {"color": p["tinta"], "borderColor": p["superficie"], "borderWidth": 2},
+             "label": {"formatter": f"Ahora ${ahora:,.0f}\n{v3['momento']:%H:%M} UTC", "position": "left",
+                       "color": p["tinta"], "fontWeight": "bold"}}]},
+         "markLine": {"symbol": "none", "silent": True, "data": [
+             _vertical(hoy, "Hoy", p),
+             {"yAxis": round(piso), **horizontal, "lineStyle": {**horizontal["lineStyle"], "color": p["rojo"]},
+              "label": {**horizontal["label"], "color": p["secundaria"],
+                        "formatter": f"Piso ${piso:,.0f} ({v3['f_piso']:%d-%m %H:%M} UTC)"}},
+             {"yAxis": round(objetivo), **horizontal, "lineStyle": {**horizontal["lineStyle"], "color": color},
+              "label": {**horizontal["label"], "color": p["secundaria"], "formatter": f"Rebote ${objetivo:,.0f}"}}]}},
+        {**_DIARIA, "name": n_pasado, "encode": {"x": "Fecha", "y": n_pasado}, "z": 4,
+         "lineStyle": {"width": 2, "type": "dotted", "color": p["violeta"]}, "itemStyle": {"color": p["violeta"]},
+         "markPoint": {"symbol": "triangle", "symbolSize": 13, "symbolRotate": 180,
+                       "itemStyle": {"color": p["violeta"], "borderColor": p["superficie"], "borderWidth": 2},
+                       "label": {"position": "top", "color": p["tinta"]},
+                       "data": [{"name": "Capitulación", "coord": [_iso_hora(f_cap), round(float(p_cap))],
+                                 "label": {"formatter": f"Capitulación {et}\n{v3['capitulacion']:%d-%m-%Y} "
+                                                        f"({v3['caida_capitulacion']:+.0%})"}}]}},
+        {**_DIARIA, "name": n_futuro, "encode": {"x": "Fecha", "y": n_futuro}, "z": 4,
+         "lineStyle": {"width": 2, "type": "dashed", "color": color}, "itemStyle": {"color": color},
+         "endLabel": {"show": True, "formatter": f"Rebota como {et}", "color": p["tinta"]},
+         "markPoint": {"symbol": "triangle", "symbolSize": 13,
+                       "itemStyle": {"color": color, "borderColor": p["superficie"], "borderWidth": 2},
+                       "label": {"color": p["tinta"]}, "data": puntos},
+         "markArea": {"itemStyle": {"color": color, "opacity": 0.09},
+                      "label": {"show": False, "position": "insideTop", "color": p["tinta"]},
+                      "emphasis": {"label": {"show": True}}, "data": caidas}},
+    ]
+    desde, hasta = _iso(hoy - pd.Timedelta(days=dias_antes)), _iso(hoy + pd.Timedelta(days=dias_despues))
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": {"top": 56, "bottom": 56, "left": 72, "right": 110},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "log", "logBase": 10, "min": "dataMin", "max": "dataMax",
+                  "axisLabel": {"formatter": "dollar"}, "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": [{"type": "inside", "startValue": desde, "endValue": hasta},
+                     {"type": "slider", "height": 18, "bottom": 8, "startValue": desde, "endValue": hasta}],
+        "series": series,
+    }
+    rompe = (f"rompe el piso el {v3['rompe']:%d-%m-%Y}" if v3["rompe"] is not None
+             else "no rompe el piso en 12 meses")
+    alt = (f"BTC con piso en ${piso:,.0f} y rebote a ${objetivo:,.0f} hacia el {v3['f_rebote']:%d-%m-%Y}, como tras el "
+           f"fondo de {et} del {v3['fondo']:%d-%m-%Y}; después {rompe}, y su mínimo en 12 meses sería "
+           f"${v3['minimo']:,.0f} el {v3['f_minimo']:%d-%m-%Y}")
+    return opcion, alt
+
+
+def medias_moviles(historia, tema, dias=730):
+    """BTC diario con SMA corta y larga, el régimen de cruce de la muerte sombreado y cada cruce marcado. Muestra
+    los últimos `dias`; con el zoom se recorre toda la historia desde 2014."""
+    p = _pal(tema)
+    h = historia[["BTC", "SMA_C", "SMA_L", "cruce_muerte"]].dropna()
+    corta, larga = f"SMA{mb.SMA_CORTA}", f"SMA{mb.SMA_LARGA}"
+    df = (h[["BTC", "SMA_C", "SMA_L"]].rename(columns={"BTC": "BTC diario", "SMA_C": corta, "SMA_L": larga})
+          .round(0).rename_axis("Fecha").reset_index())
+    est = h["cruce_muerte"]
+    muerte = est == 1
+    tramos = [[{"xAxis": _iso(g.index[0])}, {"xAxis": _iso(g.index[-1])}]
+              for _, g in est[muerte].groupby((muerte != muerte.shift()).cumsum()[muerte])]
+    cambios = est.diff()
+    marcas = []
+    for f, c in cambios[cambios.abs() > 0].items():
+        tipo = "Cruce de la muerte" if c > 0 else "Cruce dorado"
+        marcas.append({"name": tipo, "coord": [_iso(f), round(float(h.at[f, "SMA_L"]))],
+                       "symbolRotate": 180 if c > 0 else 0,
+                       "itemStyle": {"color": p["rojo"] if c > 0 else p["verde"], "borderColor": p["superficie"],
+                                     "borderWidth": 2},
+                       "label": {"formatter": f"{tipo} · {f:%d-%m-%Y}"}})
+    series = [
+        {**_LINEA, "name": "BTC diario", "encode": {"x": "Fecha", "y": "BTC diario"},
+         "lineStyle": {"width": 1, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+         "markArea": {"silent": True, "itemStyle": {"color": p["rojo"], "opacity": 0.08}, "data": tramos}},
+        {**_LINEA, "name": corta, "encode": {"x": "Fecha", "y": corta},
+         "lineStyle": {"width": 2, "color": p["bajista"]}, "itemStyle": {"color": p["bajista"]}},
+        {**_LINEA, "name": larga, "encode": {"x": "Fecha", "y": larga}, "z": 3,
+         "lineStyle": {"width": 2, "color": p["base"]}, "itemStyle": {"color": p["base"]},
+         "markPoint": {"symbol": "triangle", "symbolSize": 13, "data": marcas,
+                       "label": {"show": False, "position": "top", "color": p["tinta"]},
+                       "emphasis": {"label": {"show": True}}}},
+    ]
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": _REJILLA,
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "scale": True, "axisLabel": {"formatter": "dollar"},
+                  "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _zoom_desde(h.index[-1] - pd.Timedelta(days=dias)),
+        "series": series,
+    }
+    u = h.iloc[-1]
+    alt = (f"BTC con sus medias de {mb.SMA_CORTA} y {mb.SMA_LARGA} días; hoy la {corta} está "
+           f"{u['SMA_C'] / u['SMA_L'] - 1:+.1%} frente a la {larga}; {len(marcas)} cruces desde 2015")
+    return opcion, alt
+
+
+def ciclo_halving(historia, ciclos, fz, tema):
+    """Ciclo de 4 años en escala log: BTC, ATH acumulado, SMA de 200 semanas, halvings, máximo y mínimo de cada
+    ciclo y la zona central de fondo del ciclo en curso."""
+    p = _pal(tema)
+    sma = f"SMA {mb.SMA_SEMANAS} semanas"
+    h = historia[["BTC", "ATH", "SMA_200S"]].dropna(subset=["BTC"])
+    df = (h.rename(columns={"BTC": "BTC diario", "ATH": "Máximo histórico (ATH)", "SMA_200S": sma})
+          .round(0).rename_axis("Fecha").reset_index())
+    halvings = [_vertical(f, f"Halving {f:%Y}", p) for f in mb.HALVINGS if f >= h.index[0]]
+    marcas = []
+    for _, c in ciclos.iterrows():
+        if pd.notna(c["BTC máximo"]) and c["Máximo"] >= h.index[0]:
+            marcas.append({"name": "Máximo del ciclo", "coord": [_iso(c["Máximo"]), round(float(c["BTC máximo"]))],
+                           "symbolRotate": 180, "itemStyle": {"color": p["verde"]},
+                           "label": {"formatter": f"Máx. ${c['BTC máximo']:,.0f}", "position": "top"}})
+        ok = bool(c["Mínimo confirmado"])
+        marcas.append({"name": "Mínimo del ciclo", "coord": [_iso(c["Mínimo"]), round(float(c["BTC mínimo"]))],
+                       "itemStyle": {"color": p["rojo"] if ok else p["superficie"], "borderColor": p["rojo"],
+                                     "borderWidth": 2},
+                       "label": {"formatter": f"Mín. ${c['BTC mínimo']:,.0f}" + ("" if ok else " (sin confirmar)"),
+                                 "position": "bottom"}})
+    q1, _, q3 = fz["zona"]
+    series = [
+        {**_LINEA, "name": "BTC diario", "encode": {"x": "Fecha", "y": "BTC diario"}, "z": 3,
+         "lineStyle": {"width": 1, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+         "markLine": {"symbol": "none", "silent": True, "data": halvings},
+         "markPoint": {"symbol": "triangle", "symbolSize": 12, "data": marcas,
+                       "label": {"color": p["tinta"], "fontSize": 11}},
+         # Zona de fondo: franja angosta al final de 12 años de historia; su rótulo aparece al pasar el cursor
+         "markArea": {"itemStyle": {"color": p["rojo"], "opacity": 0.14},
+                      "label": {"show": False, "position": "insideTopRight", "color": p["tinta"]},
+                      "emphasis": {"label": {"show": True}},
+                      "data": [[{"name": f"Zona central de fondo ${q1:,.0f}–${q3:,.0f}", "xAxis": _iso(fz["f_ath"]),
+                                 "yAxis": round(q1)}, {"xAxis": _iso(h.index[-1]), "yAxis": round(q3)}]]}},
+        {**_LINEA, "name": "Máximo histórico (ATH)", "encode": {"x": "Fecha", "y": "Máximo histórico (ATH)"},
+         "lineStyle": {"width": 1.5, "color": p["verde"]}, "itemStyle": {"color": p["verde"]}},
+        {**_LINEA, "name": sma, "encode": {"x": "Fecha", "y": sma},
+         "lineStyle": {"width": 2, "color": p["violeta"]}, "itemStyle": {"color": p["violeta"]}},
+    ]
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": _REJILLA,
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "log", "logBase": 10, "min": "dataMin", "max": "dataMax",
+                  "axisLabel": {"formatter": "dollar"}, "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _ZOOM,
+        "series": series,
+    }
+    alt = (f"BTC en escala logarítmica desde 2014 con los halvings, el máximo y el mínimo de cada ciclo y la SMA de "
+           f"{mb.SMA_SEMANAS} semanas; zona central de fondo del ciclo en curso entre ${q1:,.0f} y ${q3:,.0f}")
+    return opcion, alt
+
+
+def correlacion_movil(m, tema):
+    """Correlación móvil de 12 meses entre el retorno de BTC y el cambio del bono 10Y, coloreada por signo."""
+    p = _pal(tema)
+    nombre, pos, neg = "Correlación 12 meses", "Cobertura fiscal (correlación +)", "Tasa libre de riesgo (correlación −)"
+    corr = m["ret_btc"].rolling(12).corr(m["d10y"]).dropna()
+    # Se agregan los cruces por cero (interpolados) para que las dos áreas cambien de color justo donde cruza la línea
+    pares = list(corr.items())
+    ceros = {f0 + (f1 - f0) * (v0 / (v0 - v1)): 0.0 for (f0, v0), (f1, v1) in zip(pares, pares[1:]) if v0 * v1 < 0}
+    s = pd.concat([corr, pd.Series(ceros, dtype=float)]).sort_index()
+    df = pd.DataFrame({nombre: s, pos: s.clip(lower=0), neg: s.clip(upper=0)}).round(3).rename_axis("Fecha").reset_index()
+    area = {"type": "line", "showSymbol": False, "silent": True, "lineStyle": {"opacity": 0}, "tooltip": {"show": False},
+            "emphasis": {"disabled": True}}
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0, "data": [{"name": pos, "icon": "rect"}, {"name": neg, "icon": "rect"}]},
+        "tooltip": {"trigger": "axis", "valueFormatter": "%+.2f"},
+        "grid": _REJILLA,
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "min": -1, "max": 1, "axisLabel": {"formatter": "%+.1f"}},
+        "series": [
+            {**area, "name": pos, "encode": {"x": "Fecha", "y": pos}, "itemStyle": {"color": p["base"]},
+             "areaStyle": {"color": p["base"], "opacity": 0.3}},
+            {**area, "name": neg, "encode": {"x": "Fecha", "y": neg}, "itemStyle": {"color": p["rojo"]},
+             "areaStyle": {"color": p["rojo"], "opacity": 0.3}},
+            {**_LINEA, "name": nombre, "encode": {"x": "Fecha", "y": nombre}, "z": 3,
+             "lineStyle": {"width": 2, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]},
+             "markLine": {"symbol": "none", "silent": True, "label": {"show": False},
+                          "lineStyle": {"color": p["eje"], "type": "solid", "width": 1}, "data": [{"yAxis": 0}]}}],
+    }
+    alt = (f"Correlación móvil de 12 meses entre el retorno de BTC y el cambio del bono 10Y; hoy {corr.iloc[-1]:+.2f} "
+           f"({'cobertura fiscal' if corr.iloc[-1] >= 0 else 'tasa libre de riesgo'})")
+    return opcion, alt
+
+
+def prob_markov(mk, tema):
+    """Probabilidad suavizada del régimen 'Cobertura fiscal' del Markov-Switching."""
+    p = _pal(tema)
+    nombre = "Prob. régimen 'Cobertura fiscal'"
+    df = mk["prob_pos"].rename(nombre).round(3).rename_axis("Fecha").reset_index()
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "valueFormatter": "percent"},
+        "grid": {**_REJILLA, "top": 24},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "min": 0, "max": 1, "axisLabel": {"formatter": "percent"}},
+        "series": [{**_LINEA, "name": nombre, "encode": {"x": "Fecha", "y": nombre},
+                    "lineStyle": {"width": 2, "color": p["base"]}, "itemStyle": {"color": p["base"]},
+                    "areaStyle": {"color": p["base"], "opacity": 0.15},
+                    "markLine": {"symbol": "none", "silent": True,
+                                 "lineStyle": {"color": p["eje"], "type": "solid", "width": 1},
+                                 "label": {"formatter": "50 %", "position": "end", "color": p["secundaria"]},
+                                 "data": [{"yAxis": 0.5}]}}],
+    }
+    alt = f"Probabilidad del régimen 'Cobertura fiscal' en el tiempo; hoy {mk['prob_pos'].iloc[-1]:.0%}"
+    return opcion, alt
+
+
+def flujos_etf(etf, tema):
+    """Flujos netos mensuales de los ETF de BTC al contado, coloreados por signo."""
+    p = _pal(tema)
+    fm = etf["mensual"]
+    df = pd.DataFrame({"Mes": fm.index.strftime("%m-%Y"), "Flujo neto (USD miles de millones)": fm.round(2).values})
+    opcion = {
+        "dataset": {"source": df},
+        "visualMap": {"type": "piecewise", "dimension": 1, "seriesIndex": 0, "orient": "horizontal", "top": 0,
+                      "left": "center", "pieces": [{"lt": 0, "label": "Salidas netas", "color": p["bajista"]},
+                                                   {"gte": 0, "label": "Entradas netas", "color": p["base"]}]},
+        "tooltip": {"trigger": "axis", "valueFormatter": "%+.1f mil millones USD"},
+        "grid": _REJILLA,
+        "xAxis": {"type": "category"},
+        "yAxis": {"type": "value", "name": "USD miles de millones", "axisLabel": {"formatter": "%+.0f"}},
+        "series": [{"type": "bar", "name": "Flujo neto", "encode": {"x": "Mes", "y": "Flujo neto (USD miles de millones)"},
+                    "barMaxWidth": 18}],
+    }
+    alt = (f"Flujos netos mensuales de los ETF de BTC al contado desde enero de 2024; último mes "
+           f"{fm.iloc[-1]:+.1f} mil millones de dólares")
+    return opcion, alt
+
+
+def equilibrio_ecm(m, ecm, tema):
+    """Precio real de BTC frente a su nivel de equilibrio macro del ECM."""
+    p = _pal(tema)
+    df = (pd.DataFrame({"BTC real": m["BTC"], "Equilibrio ECM": np.exp(ecm["equilibrio"])})
+          .round(0).rename_axis("Fecha").reset_index())
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "valueFormatter": "dollar"},
+        "grid": _REJILLA,
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": "dollar"}},
+        "dataZoom": _ZOOM,
+        "series": [{**_LINEA, "name": "BTC real", "encode": {"x": "Fecha", "y": "BTC real"}, "z": 3,
+                    "lineStyle": {"width": 2, "color": p["tinta"]}, "itemStyle": {"color": p["tinta"]}},
+                   {**_LINEA, "name": "Equilibrio ECM", "encode": {"x": "Fecha", "y": "Equilibrio ECM"},
+                    "lineStyle": {"width": 2, "color": p["base"]}, "itemStyle": {"color": p["base"]}}],
+    }
+    alt = f"Precio de BTC frente a su equilibrio macro; brecha actual {np.exp(ecm['brecha'].iloc[-1]) - 1:+.0%}"
+    return opcion, alt
+
+
+def precision_por_horizonte(prec, tema):
+    """Backtest: qué tan seguido el cierre real cayó dentro de la banda ±1σ y acertó la dirección, por horizonte."""
+    p = _pal(tema)
+    g = prec.groupby("Horizonte").agg(dentro=("Dentro ±1σ", "mean"), direccion=("Dirección", "mean"),
+                                      casos=("Error", "size"))
+    df = pd.DataFrame({"Horizonte": [f"{h} m" for h in g.index], "Dentro de la banda ±1σ": g["dentro"].round(3).values,
+                       "Dirección acertada": g["direccion"].round(3).values, "Casos": g["casos"].values})
+    referencia = {"symbol": "none", "silent": True, "lineStyle": {"type": "solid", "width": 1}}
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "valueFormatter": "percent"},
+        "grid": {**_REJILLA, "right": 150},
+        "xAxis": {"type": "category", "name": "Meses después del ancla", "nameLocation": "middle", "nameGap": 28},
+        "yAxis": {"type": "value", "min": 0, "max": 1, "axisLabel": {"formatter": "percent"}},
+        "series": [{"type": "bar", "name": "Dentro de la banda ±1σ", "barGap": "10%",
+                    "encode": {"x": "Horizonte", "y": "Dentro de la banda ±1σ"}, "itemStyle": {"color": p["base"]},
+                    "markLine": {**referencia, "lineStyle": {**referencia["lineStyle"], "color": p["base"]},
+                                 "label": {"formatter": "68 %: banda bien calibrada", "position": "end",
+                                           "color": p["tinta"]},
+                                 "data": [{"yAxis": 0.68}]}},
+                   {"type": "bar", "name": "Dirección acertada",
+                    "encode": {"x": "Horizonte", "y": "Dirección acertada"}, "itemStyle": {"color": p["bajista"]},
+                    "markLine": {**referencia, "lineStyle": {**referencia["lineStyle"], "color": p["bajista"]},
+                                 "label": {"formatter": "50 %: azar", "position": "end", "color": p["tinta"]},
+                                 "data": [{"yAxis": 0.5}]}}],
+    }
+    alt = (f"Backtest de {prec['Ancla'].nunique()} meses: a 12 meses el cierre real cayó dentro de la banda ±1σ en "
+           f"{g['dentro'].iloc[-1]:.0%} de los casos y la dirección acertó en {g['direccion'].iloc[-1]:.0%}")
+    return opcion, alt
+
+
+# ------------------------------------------------------------------------------
+# Página Inversión: S&P 500 y Berkshire
+# ------------------------------------------------------------------------------
+def sp500_precio(h, tema, log=False):
+    """S&P 500 con sus medias de 50 y 200 días y los tramos en cruce de la muerte sombreados. `h` ya viene recortado
+    al periodo que se muestra."""
+    p = _pal(tema)
+    corta, larga = f"SMA{mb.SMA_CORTA}", f"SMA{mb.SMA_LARGA}"
+    df = (h[["Cierre", "SMA_C", "SMA_L"]].rename(columns={"Cierre": "S&P 500", "SMA_C": corta, "SMA_L": larga})
+          .round(1).rename_axis("Fecha").reset_index())
+    muerte = h["cruce_muerte"] == 1
+    tramos = [[{"xAxis": _iso(g.index[0])}, {"xAxis": _iso(g.index[-1])}]
+              for _, g in h[muerte].groupby((muerte != muerte.shift()).cumsum()[muerte])]
+    series = [{**_LINEA, "name": n, "encode": {"x": "Fecha", "y": n}, "z": z,
+               "lineStyle": {"width": ancho, "color": p[c]}, "itemStyle": {"color": p[c]}}
+              for n, c, ancho, z in (("S&P 500", "tinta", 1.5, 4), (corta, "bajista", 2, 3), (larga, "base", 2, 3))]
+    series[0]["markArea"] = {"silent": True, "itemStyle": {"color": p["rojo"], "opacity": 0.08}, "data": tramos}
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "%,.0f"},
+        "grid": _REJILLA,
+        "xAxis": {"type": "time"},
+        "yAxis": {**({"type": "log", "min": "dataMin", "max": "dataMax"} if log else {"type": "value", "scale": True}),
+                  "axisLabel": {"formatter": "%,.0f"}, "axisPointer": {"label": {"formatter": "%,.0f"}}},
+        "dataZoom": _ZOOM,
+        "series": series,
+    }
+    u = h.iloc[-1]
+    alt = (f"S&P 500 en {u['Cierre']:,.0f} puntos, {h['Cierre'].iloc[-1] / h['Cierre'].iloc[0] - 1:+.0%} desde "
+           f"{h.index[0]:%m-%Y} y {u['Cierre'] / u['SMA_L'] - 1:+.1%} frente a su media de {mb.SMA_LARGA} días")
+    return opcion, alt
+
+
+def sp500_caida(h, tema):
+    """Distancia del S&P 500 a su máximo histórico."""
+    p = _pal(tema)
+    nombre = "Desde el máximo"
+    df = h["Caida"].rename(nombre).round(4).rename_axis("Fecha").reset_index()
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "valueFormatter": "percent"},
+        "grid": {**_REJILLA, "top": 24},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "max": 0, "axisLabel": {"formatter": "percent"}},
+        "series": [{**_LINEA, "name": nombre, "encode": {"x": "Fecha", "y": nombre},
+                    "lineStyle": {"width": 1.5, "color": p["rojo"]}, "itemStyle": {"color": p["rojo"]},
+                    "areaStyle": {"color": p["rojo"], "opacity": 0.15},
+                    "markLine": {"symbol": "none", "silent": True,
+                                 "lineStyle": {"color": p["eje"], "type": "solid", "width": 1},
+                                 "label": {"formatter": "−20 %", "position": "end", "color": p["secundaria"]},
+                                 "data": [{"yAxis": -0.2}]}}],
+    }
+    alt = (f"Caída del S&P 500 desde su máximo histórico: hoy {h['Caida'].iloc[-1]:.1%}; la mayor del periodo fue "
+           f"{h['Caida'].min():.0%} en {h['Caida'].idxmin():%m-%Y}")
+    return opcion, alt
+
+
+def _barras_signo(valores, positivo, negativo, formato, tema):
+    """Barras por año: azul sobre cero y rojo bajo cero, cada signo con su nombre en la leyenda."""
+    p = _pal(tema)
+    df = pd.DataFrame({"Año": valores.index.astype(str), positivo: valores.where(valores >= 0).values,
+                       negativo: valores.where(valores < 0).values})
+    return {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": formato},
+        "grid": {**_REJILLA, "right": 24},
+        "xAxis": {"type": "category", "axisLine": {"onZero": True}, "axisTick": {"show": False},
+                  "axisLabel": {"hideOverlap": True}},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": formato}},
+        "series": [{"type": "bar", "name": n, "stack": "anio", "encode": {"x": "Año", "y": n},
+                    "itemStyle": {"color": p[c]}} for n, c in ((positivo, "base"), (negativo, "rojo"))],
+    }
+
+
+def sp500_anual(rend, tema):
+    """Rendimiento del S&P 500 por año calendario (fracción, sin dividendos)."""
+    opcion = _barras_signo(rend.round(4), "Año al alza", "Año a la baja", "percent", tema)
+    alt = (f"Rendimiento anual del S&P 500: {(rend > 0).sum()} de {len(rend)} años al alza; mejor {rend.idxmax()} "
+           f"({rend.max():+.0%}), peor {rend.idxmin()} ({rend.min():+.0%})")
+    return opcion, alt
+
+
+def berkshire_crecimiento(res, tema):
+    """Valor de 1 dólar invertido a fines de 1964 en Berkshire y en el S&P 500 con dividendos, en escala log.
+    `res`: cambio anual en %, por año."""
+    p = _pal(tema)
+    nombres = {"berkshire": "Berkshire", "sp500": "S&P 500 con dividendos"}
+    valor = (1 + res / 100).cumprod()
+    valor.loc[res.index[0] - 1] = 1.0
+    valor = valor.sort_index().rename(columns=nombres).round(2)
+    df = valor.rename_axis("Año").reset_index().astype({"Año": str})
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "$%,.0f"},
+        "grid": {**_REJILLA, "left": 80, "right": 100},
+        "xAxis": {"type": "category", "boundaryGap": False},
+        "yAxis": {"type": "log", "min": 0.5, "axisLabel": {"formatter": "$%,.0f", "showMinLabel": False},
+                  "axisPointer": {"label": {"formatter": "$%,.0f"}}},
+        "series": [{**_LINEA, "name": n, "encode": {"x": "Año", "y": n},
+                    "lineStyle": {"width": 2, "color": p[c]}, "itemStyle": {"color": p[c]},
+                    "endLabel": {"show": True, "formatter": f"${valor[n].iloc[-1]:,.0f}", "color": p["tinta"]}}
+                   for n, c in (("Berkshire", "tinta"), ("S&P 500 con dividendos", "base"))],
+    }
+    b, s = valor.iloc[-1]
+    alt = (f"1 dólar invertido a fines de {valor.index[0]} valía a fines de {valor.index[-1]} unos ${b:,.0f} en "
+           f"Berkshire y ${s:,.0f} en el S&P 500 con dividendos")
+    return opcion, alt
+
+
+def berkshire_diferencia(res, tema):
+    """Diferencia anual entre Berkshire y el S&P 500 con dividendos, en puntos porcentuales."""
+    dif = (res["berkshire"] - res["sp500"]).round(1)
+    opcion = _barras_signo(dif, "Berkshire ganó al S&P 500", "Berkshire perdió contra el S&P 500", "%+.0f pp", tema)
+    alt = f"Berkshire superó al S&P 500 en {(dif > 0).sum()} de {len(dif)} años"
+    return opcion, alt
+
+
+def menciones(por_anio, desde, hasta, tema):
+    """Páginas por año que contienen lo buscado."""
+    p = _pal(tema)
+    df = (por_anio.reindex(range(desde, hasta + 1), fill_value=0).rename("Páginas").rename_axis("Año").reset_index()
+          .astype({"Año": str}))
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": "%d"},
+        "grid": {"top": 16, "bottom": 28, "left": 40, "right": 16},
+        "xAxis": {"type": "category", "axisTick": {"show": False}, "axisLabel": {"hideOverlap": True}},
+        "yAxis": {"type": "value", "minInterval": 1},
+        "series": [{"type": "bar", "name": "Páginas", "encode": {"x": "Año", "y": "Páginas"},
+                    "itemStyle": {"color": p["base"]}}],
+    }
+    return opcion, f"Páginas con la búsqueda por año; el que más tiene es {por_anio.idxmax()} ({por_anio.max()})"
+
+
+def empresa_roe(h, tema):
+    """Retorno sobre el patrimonio de una empresa por año fiscal, con las dos vallas de la carta de 1987."""
+    p = _pal(tema)
+    df = pd.DataFrame({"Año": h["fin"].dt.year.astype(str), "ROE": h["roe"].round(4).values})
+    vallas = [(0.20, "20 %: promedio exigido"), (0.15, "15 %: mínimo de cada año")]
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": "percent"},
+        "grid": {**_REJILLA, "top": 24, "right": 170},
+        "xAxis": {"type": "category", "axisTick": {"show": False}},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": "percent"}},
+        "series": [{"type": "bar", "name": "ROE", "encode": {"x": "Año", "y": "ROE"}, "itemStyle": {"color": p["base"]},
+                    "markLine": {"symbol": "none", "silent": True,
+                                 "lineStyle": {"color": p["secundaria"], "type": "dashed", "width": 1},
+                                 "label": {"position": "end", "color": p["tinta"]},
+                                 "data": [{"yAxis": v, "label": {"formatter": t}} for v, t in vallas]}}],
+    }
+    roe = h["roe"].dropna()
+    alt = (f"Retorno sobre el patrimonio por año: promedio {roe.mean():.0%}, mínimo {roe.min():.0%} en "
+           f"{h.loc[roe.idxmin(), 'fin'].year}" if len(roe) else "Retorno sobre el patrimonio: sin datos")
+    return opcion, alt
+
+
+def empresa_ganancias(h, tema, con_dueno=True, *, lineas=False):
+    """Utilidad neta y ganancias del dueño por año fiscal, en miles de millones de dólares. Sin las del dueño en las
+    financieras, donde no aplican."""
+    p = _pal(tema)
+    nombres = {"utilidad": "Utilidad neta", "dueno": "Ganancias del dueño"}
+    if not con_dueno:
+        nombres.pop("dueno")
+    df = (h[list(nombres)] / 1e9).round(2).rename(columns=nombres)
+    df.insert(0, "Año", h["fin"].dt.year.astype(str).values)
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": "$%,.2f mil M"},
+        "grid": {**_REJILLA, "right": 24},
+        "xAxis": {"type": "category", "axisTick": {"show": False}},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": "$%,.1f mil M"}},
+        "series": [{"type": "bar", "name": n, "encode": {"x": "Año", "y": n}, "itemStyle": {"color": p[c]}}
+                   for n, c in (("Utilidad neta", "base"), ("Ganancias del dueño", "bajista")) if n in df],
+    }
+    if lineas:
+        opcion["grid"] = {"top": 37, "bottom": 28, "left": 50, "right": 24}
+        opcion["yAxis"]["scale"] = True
+        for i, serie in enumerate(opcion["series"]):
+            color = ("#165dbe", "#007d72")[i] if tema == "light" else ("#6ba6ff", "#49c5a6")[i]
+            serie.update(type="line", showSymbol=True, symbol=("circle", "rect")[i], symbolSize=6,
+                         lineStyle={"width": 2, "color": color, "type": ("solid", "dashed")[i]},
+                         itemStyle={"color": color})
+    d = h["dueno"].dropna() if con_dueno else []
+    alt = (f"Utilidad neta y ganancias del dueño por año; las ganancias del dueño del último año fueron "
+           f"US${d.iloc[-1] / 1e9:,.1f} mil millones" if len(d) else "Utilidad neta por año")
+    return opcion, alt
+
+
+# ------------------------------------------------------------------------------
+# Página Inversión: valuación, plazos, simulador, comparación de empresas y casos del libro
+# ------------------------------------------------------------------------------
+def _marca_y(valor, texto, p, posicion):
+    return {"yAxis": valor, "label": {"formatter": texto, "position": posicion, "color": p["secundaria"]},
+            "lineStyle": {"color": p["secundaria"], "type": "dashed", "width": 1}}
+
+
+def _linea_historica(serie, nombre, formato, referencias, tema, minimo=None, posicion="insideEndTop"):
+    """Una sola serie en el tiempo con líneas de referencia horizontales [(valor, texto)] y su último valor al final.
+    `posicion` es el lado donde va el texto de las referencias: el que no pise la serie."""
+    p = _pal(tema)
+    df = serie.rename(nombre).rename_axis("Fecha").reset_index()
+    ejes = {"type": "value", "axisLabel": {"formatter": formato}, "axisPointer": {"label": {"formatter": formato}}}
+    if minimo is not None:
+        ejes["min"] = minimo
+    return {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": formato},
+        "grid": {**_REJILLA, "top": 24},
+        "xAxis": {"type": "time"},
+        "yAxis": ejes,
+        "dataZoom": _ZOOM,
+        "series": [{**_LINEA, "name": nombre, "encode": {"x": "Fecha", "y": nombre},
+                    "lineStyle": {"width": 2, "color": p["base"]}, "itemStyle": {"color": p["base"]},
+                    "endLabel": {"show": True, "formatter": f"{{@{nombre}}}", "color": p["tinta"]},
+                    "markLine": {"symbol": "none", "silent": True,
+                                 "data": [_marca_y(v, t, p, posicion) for v, t in referencias]}}],
+    }
+
+
+def cape_historia(cape, mediana, tema):
+    """CAPE mensual de Shiller desde 1881, con su mediana."""
+    opcion = _linea_historica(cape.round(1), "CAPE", "%.0f", [(round(mediana, 1), f"mediana {mediana:.1f}")], tema, 0)
+    return opcion, (f"CAPE del S&P 500 desde {cape.index[0]:%Y}: hoy {cape.iloc[-1]:.1f}, mediana {mediana:.1f}, máximo "
+                    f"{cape.max():.1f} en {cape.idxmax():%m-%Y}")
+
+
+def buffett_historia(serie, tema):
+    """Valor de las acciones dividido por el PIB, por trimestre, con su mediana."""
+    med = serie.median()
+    opcion = _linea_historica(serie.round(2), "Acciones / PIB", "percent", [(round(med, 2), f"mediana {med:.0%}")], tema, 0)
+    opcion["series"][0]["endLabel"]["formatter"] = "percent"
+    return opcion, (f"Valor de las acciones sobre el PIB desde {serie.index[0]:%Y}: hoy {serie.iloc[-1]:.0%}, mediana "
+                    f"{med:.0%}, máximo {serie.max():.0%} en {serie.idxmax():%m-%Y}")
+
+
+def rendimiento_cape(r, anios, tema):
+    """Mediana del rendimiento real de los años siguientes por grupo de CAPE; el grupo de hoy, en otro color."""
+    p = _pal(tema)
+    hoy, otros = "Grupo del CAPE de hoy", "Otros grupos"
+    df = pd.DataFrame({"CAPE": [f"{a:.0f} a {b:.0f}" for a, b in zip(r["Desde"], r["Hasta"])],
+                       otros: r["Mediana"].where(~r["actual"]).round(4), hoy: r["Mediana"].where(r["actual"]).round(4)})
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": "percent"},
+        "grid": {**_REJILLA, "right": 24, "bottom": 48},
+        "xAxis": {"type": "category", "axisTick": {"show": False}, "name": "CAPE al comprar", "nameLocation": "middle",
+                  "nameGap": 28},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": "percent"}},
+        "series": [{"type": "bar", "name": n, "stack": "cape", "barMaxWidth": 64, "encode": {"x": "CAPE", "y": n},
+                    "itemStyle": {"color": p[c], "borderRadius": [4, 4, 0, 0]}} for n, c in ((otros, "base"), (hoy, "bajista"))],
+    }
+    return opcion, (f"Rendimiento real anual mediano en los {anios} años siguientes según el CAPE de compra: "
+                    + "; ".join(f"{c} → {m:.1%}" for c, m in zip(df["CAPE"], r["Mediana"])))
+
+
+def plazos_gana(pl, tema):
+    """Proporción de los periodos en que el índice le ganó a la inflación, por plazo."""
+    p = _pal(tema)
+    nombre = "Le ganó a la inflación"
+    df = pd.DataFrame({"Plazo": [f"{a} año{'s' if a > 1 else ''}" for a in pl["Años"]], nombre: pl["Gana"].round(3)})
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": "percent"},
+        "grid": {"top": 32, "bottom": 28, "left": 56, "right": 16},
+        "xAxis": {"type": "category", "axisTick": {"show": False}},
+        "yAxis": {"type": "value", "min": 0, "max": 1, "axisLabel": {"formatter": "percent"}},
+        "series": [{"type": "bar", "name": nombre, "barMaxWidth": 64, "encode": {"x": "Plazo", "y": nombre},
+                    "itemStyle": {"color": p["base"], "borderRadius": [4, 4, 0, 0]}}],
+    }
+    return opcion, ("Proporción de periodos en que el S&P 500 con dividendos le ganó a la inflación: "
+                    + "; ".join(f"{a}: {g:.0%}" for a, g in zip(df["Plazo"], df[nombre])))
+
+
+def simulacion(r, con_comision, tema):
+    """Saldo de la inversión simulada frente a lo aportado y, si la comisión pesa, el saldo sin ella."""
+    p = _pal(tema)
+    nombres = {"saldo": "Saldo", "sin_comision": "Saldo sin comisión", "aportado": "Aportado"}
+    if not con_comision:
+        nombres.pop("sin_comision")
+    df = r[list(nombres)].round(0).rename(columns=nombres).rename_axis("Mes").reset_index()
+    colores = {"Saldo": "tinta", "Saldo sin comisión": "base", "Aportado": "bajista"}
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "$%,.0f"},
+        "grid": {**_REJILLA, "left": 88, "right": 96},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": "$%,.0f"}, "axisPointer": {"label": {"formatter": "$%,.0f"}}},
+        "dataZoom": _ZOOM,
+        "series": [{**_LINEA, "name": n, "encode": {"x": "Mes", "y": n}, "lineStyle": {"width": 2, "color": p[colores[n]]},
+                    "itemStyle": {"color": p[colores[n]]}, "labelLayout": {"moveOverlap": "shiftY"},
+                    "endLabel": {"show": True, "formatter": f"${df[n].iloc[-1]:,.0f}", "color": p["tinta"]}}
+                   for n in nombres.values()],
+    }
+    u = r.iloc[-1]
+    return opcion, (f"De {r.index[0]:%m-%Y} a {r.index[-1]:%m-%Y}: ${u['aportado']:,.0f} aportados llegan a ${u['saldo']:,.0f}")
+
+
+def _lineas_empresas(df, x, tipo_x, formato, tema):
+    """Una línea por empresa (las columnas de `df` menos `x`), en el orden fijo de la paleta del tema."""
+    p = _pal(tema)
+    nombres = [c for c in df.columns if c != x]
+    return {
+        "dataset": {"source": df},
+        "legend": {"top": 0},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": formato},
+        "grid": {**_REJILLA, "right": 72},
+        "xAxis": {"type": tipo_x},
+        "yAxis": {"type": "value", "scale": True, "axisLabel": {"formatter": formato},
+                  "axisPointer": {"label": {"formatter": formato}}},
+        "series": [{**_LINEA, "name": n, "encode": {"x": x, "y": n}, "connectNulls": True, "lineStyle": {"width": 2},
+                    "labelLayout": {"moveOverlap": "shiftY"},
+                    "endLabel": {"show": True, "formatter": n, "color": p["tinta"]}} for n in nombres],
+    }
+
+
+def comparar_roe(historias, tema):
+    """ROE por año fiscal de varias empresas: {ticker: historia}."""
+    t = pd.DataFrame({k: h.assign(anio=h["fin"].dt.year).groupby("anio")["roe"].last() for k, h in historias.items()})
+    df = t.sort_index().round(4).rename_axis("Año").reset_index().astype({"Año": str})
+    return (_lineas_empresas(df, "Año", "category", "percent", tema),
+            "ROE promedio: " + "; ".join(f"{k} {t[k].mean():.0%}" for k in t))
+
+
+def comparar_precio(cierres, tema):
+    """Precio de varias empresas con base 100 al inicio. `cierres`: una columna por ticker."""
+    t = cierres.ffill().dropna()
+    t = (t / t.iloc[0] * 100).resample("W").last().round(1)
+    df = t.rename_axis("Fecha").reset_index()
+    return (_lineas_empresas(df, "Fecha", "time", "%,.0f", tema),
+            f"Precio desde {t.index[0]:%m-%Y} con base 100: " + "; ".join(f"{k} {t[k].iloc[-1]:,.0f}" for k in t))
+
+
+def estrategia_vs_indice(diario, tema):
+    nombres = {"estrategia": "Estrategia", "referencia": "S&P 500 retorno total"}
+    niveles = diario[list(nombres)].rename(columns=nombres).mul(100)
+    df = niveles.round(2).rename_axis("Fecha").reset_index()
+    alt = (f"Capital inicial base 100. Al último cierre, la estrategia vale {niveles.iloc[-1, 0]:.1f} "
+           f"y el S&P 500 con dividendos vale {niveles.iloc[-1, 1]:.1f}.")
+    return _lineas_empresas(df, "Fecha", "time", "%,.2f", tema), alt
+
+
+def empresa_precio(cierre, valor, maximo, tema):
+    """Precio de una empresa con su valor calculado y el precio máximo de compra de hoy."""
+    refs = [(round(v, 2), f"{t} ${v:,.2f}") for v, t in ((valor, "valor calculado hoy"), (maximo, "máximo de compra"))
+            if pd.notna(v)]
+    opcion = _linea_historica(cierre.dropna().round(2), "Precio", "$%,.0f", refs, tema, 0, "insideStartTop")
+    # El eje tiene que incluir las líneas de referencia, aunque el precio nunca haya estado ahí; se redondea a 1, 2 o 5
+    # por una potencia de diez
+    tope = max(cierre.max(), *(v for v, _ in refs), 0) * 1.05
+    paso = next(x for x in (1, 2, 5, 10) if 10.0 ** (np.floor(np.log10(tope)) - 1) * x * 10 >= tope) \
+        * 10.0 ** (np.floor(np.log10(tope)) - 1)
+    opcion["yAxis"]["max"] = float(np.ceil(tope / paso) * paso)
+    opcion["series"][0]["endLabel"]["formatter"] = f"${cierre.dropna().iloc[-1]:,.2f}"
+    return opcion, (f"Precio desde {cierre.dropna().index[0]:%m-%Y}: hoy ${cierre.dropna().iloc[-1]:,.2f}"
+                    + (f"; valor calculado ${valor:,.2f}" if pd.notna(valor) else ""))
+
+
+def ficha_precio(cierre, tema):
+    """Precio diario para la portada de la ficha, con zoom dentro del gráfico."""
+    opcion = _linea_historica(cierre.round(2), "Precio", "$%,.2f", [], tema)
+    opcion["grid"] = {"top": 10, "bottom": 29, "left": 50, "right": 24}
+    opcion["dataZoom"] = [{"type": "inside", "zoomOnMouseWheel": "ctrl"}]
+    opcion["yAxis"]["scale"] = True
+    # ECharts escribe los meses en inglés (Aug, Dec): van con número, como las demás fechas
+    opcion["xAxis"]["axisLabel"] = {**opcion["xAxis"].get("axisLabel", {}), "hideOverlap": True, "formatter": {
+        "year": "{MM}-{yyyy}", "month": "{MM}-{yyyy}", "day": "{dd}-{MM}"}}
+    opcion["yAxis"]["axisLabel"]["formatter"] = "%,.0f"
+    opcion["series"][0]["endLabel"] = {"show": False}
+    color = "#165dbe" if tema == "light" else "#6ba6ff"
+    opcion["series"][0]["lineStyle"]["color"] = color
+    opcion["series"][0]["itemStyle"]["color"] = color
+    return opcion, f"Precio de cierre desde {cierre.index[0]:%m-%Y}. Último cierre US${cierre.iloc[-1]:,.2f}."
+
+
+MAX_BANCOS = 16   # filas del gráfico de precios objetivo
+
+
+def empresa_objetivos(notas, precio, valor, tema):
+    """Precio objetivo de cada banco (la salida de analistas.vigentes), frente al precio y al valor calculado. La
+    calificación va en el color y también en la forma del punto."""
+    p = _pal(tema)
+    if len(notas) > MAX_BANCOS:   # quedan las más nuevas
+        notas = notas.sort_values("fecha", ascending=False).head(MAX_BANCOS)
+    notas = notas.sort_values("objetivo").reset_index(drop=True)
+    grupo = notas["equivale"].fillna("Sin calificación")
+    estilos = {"Comprar": (p["base"], "triangle"), "Mantener": (p["secundaria"], "circle"),
+               "Vender": (p["bajista"], "path://M0 0H10L5 9Z"), "Sin calificación": (p["violeta"], "diamond")}
+    usados = [g for g in estilos if (grupo == g).any()]
+    df = pd.DataFrame({"Banco": notas["firma"], **{g: notas["objetivo"].where(grupo == g) for g in usados}})
+    # Las dos etiquetas van arriba, a distinta altura: precio y valor calculado pueden quedar juntos
+    refs = [(round(float(v), 2), f"{t} ${v:,.0f}", color, alto) for v, t, color, alto in
+            ((precio, "precio", p["tinta"], 4), (valor, "valor calculado", p["verde"], 20))
+            if v is not None and pd.notna(v)]
+    todos = [*notas["objetivo"], *(v for v, *_ in refs)]
+    margen = (max(todos) - min(todos)) * 0.08 or max(todos) * 0.05
+    paso = 10.0 ** np.floor(np.log10(max(todos) / 10))
+    series = [{"type": "scatter", "name": g, "encode": {"x": g, "y": "Banco"}, "symbol": estilos[g][1],
+               "symbolSize": 12, "itemStyle": {"color": estilos[g][0]},
+               "label": {"show": True, "position": "right", "formatter": "$%,.0f", "color": p["tinta"]}} for g in usados]
+    series[0]["markLine"] = {"symbol": "none", "silent": True, "data": [
+        {"xAxis": v, "lineStyle": {"color": color, "type": "dashed", "width": 1.5},
+         "label": {"formatter": texto, "position": "end", "distance": alto, "color": p["tinta"]}}
+        for v, texto, color, alto in refs]}
+    opcion = {
+        "dataset": {"source": df},
+        "legend": {"top": 0, "left": 0, "itemWidth": 12, "itemHeight": 12, "itemGap": 20},
+        "tooltip": {"trigger": "item", "valueFormatter": "$%,.0f"},
+        "grid": {"top": 72, "bottom": 8, "left": 8, "right": 56, "containLabel": True},
+        "xAxis": {"type": "value", "min": float(np.floor((min(todos) - margen) / paso) * paso),
+                  "max": float(np.ceil((max(todos) + margen) / paso) * paso), "axisLabel": {"formatter": "$%,.0f"}},
+        "yAxis": {"type": "category", "axisTick": {"show": False}, "splitLine": {"show": True}},
+        "series": series,
+    }
+    return opcion, ("Precio objetivo de cada banco: "
+                    + "; ".join(f"{b} ${o:,.0f} ({g.lower()})"
+                                for b, o, g in zip(notas["firma"][::-1], notas["objetivo"][::-1], grupo[::-1]))
+                    + "".join(f". {t[0].upper()}{t[1:]}" for _, t, *_ in refs))
+
+
+def caso_valor(crecimientos, valores, precio, tema):
+    """Valor de una empresa según el crecimiento supuesto, frente a lo que pagó Buffett (millones de dólares)."""
+    p = _pal(tema)
+    nombre = "Valor calculado"
+    df = pd.DataFrame({"Crecimiento": [f"{g:.0%}" for g in crecimientos], nombre: np.round(valores, 1)})
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}, "valueFormatter": "$%,.0f M"},
+        "grid": {"top": 32, "bottom": 48, "left": 88, "right": 24},
+        "xAxis": {"type": "category", "axisTick": {"show": False}, "name": "Crecimiento anual supuesto en 10 años",
+                  "nameLocation": "middle", "nameGap": 28},
+        "yAxis": {"type": "value", "axisLabel": {"formatter": "$%,.0f M"}},
+        "series": [{"type": "bar", "name": nombre, "barMaxWidth": 56, "encode": {"x": "Crecimiento", "y": nombre},
+                    "itemStyle": {"color": p["base"], "borderRadius": [4, 4, 0, 0]},
+                    "markLine": {"symbol": "none", "silent": True, "data": [
+                        {"yAxis": precio, "lineStyle": {"color": p["bajista"], "type": "solid", "width": 2},
+                         "label": {"formatter": f"precio: ${precio:,.0f} M", "position": "insideStartTop",
+                                   "color": p["tinta"]}}]}}],
+    }
+    return opcion, (f"Valor según el crecimiento, frente a un precio de ${precio:,.0f} millones: "
+                    + "; ".join(f"{g:.0%} → ${v:,.0f} M" for g, v in zip(crecimientos, valores)))
+
+
+# ------------------------------------------------------------------------------
+# Zona de compra de BTC (página BTC)
+# ------------------------------------------------------------------------------
+def zona_btc(velas, senal, tema, intervalo):
+    """Velas de BTC con la zona de compra sombreada, los niveles de Fibonacci y, según la etapa, la entrada, el stop y los
+    objetivos. `senal` viene de zona_compra.evaluar()."""
+    p = _pal(tema)
+    df = velas.round(0).reset_index()
+    ultimo, (bajo, alto) = float(velas["Cierre"].iloc[-1]), senal["zona"]
+    plan, fija = senal["plan"], senal["confirmada"] is not None
+    metas = {f for f, *_ in plan["objetivos"]}
+
+    # Los niveles y el precio se rotulan fuera del gráfico, a la derecha; la entrada y el stop, dentro, al centro
+    def linea(valor, texto, color, tipo="dashed", ancho=1, posicion="end"):
+        return {"yAxis": round(valor), "lineStyle": {"color": color, "type": tipo, "width": ancho},
+                "label": {"formatter": texto, "position": posicion, "color": p["tinta"],
+                          **({} if posicion == "end" else {"backgroundColor": p["superficie"], "padding": 2})}}
+
+    marcas = []
+    for f, precio in senal["niveles"].items():
+        texto = f"{f:g} · ${precio:,.0f}" + (" · objetivo" if f in metas else "")
+        marcas.append(linea(precio, texto, p["verde"], ancho=1.5) if f in metas else
+                      linea(precio, texto, p["secundaria"], "dotted"))
+    plan_txt = "" if fija else " estimado"
+    marcas.append(linea(plan["stop"], f"Stop{plan_txt} · ${plan['stop']:,.0f}", p["rojo"], ancho=1.5, posicion="insideMiddleBottom"))
+    if fija:
+        marcas.append(linea(plan["entrada"], f"Entrada · ${plan['entrada']:,.0f}", p["base"], "solid", 2, "insideMiddleTop"))
+    marcas.append(linea(ultimo, f"Ahora ${ultimo:,.0f}", p["tinta"], "solid"))
+    marcas[-1]["label"]["fontWeight"] = "bold"
+
+    # El eje incluye siempre el stop, la zona y los objetivos, aunque el precio no haya pasado por ahí
+    minimo = min(velas["Mínimo"].min(), plan["stop"], bajo) * 0.97
+    maximo = max(velas["Máximo"].max(), *(x for _, x, _ in plan["objetivos"]), alto) * 1.03
+    opcion = {
+        "dataset": {"source": df},
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}, "valueFormatter": "dollar"},
+        "grid": {"top": 16, "bottom": 56, "left": 72, "right": 160},
+        "xAxis": {"type": "time"},
+        "yAxis": {"type": "value", "min": float(np.floor(minimo / 5000) * 5000), "max": float(np.ceil(maximo / 5000) * 5000),
+                  "axisLabel": {"formatter": "dollar"}, "axisPointer": {"label": {"formatter": "$%,d"}}},
+        "dataZoom": _ZOOM,
+        "series": [{
+            "type": "candlestick", "name": f"BTC · {intervalo}",
+            "encode": {"x": "Fecha", "y": ["Apertura", "Cierre", "Mínimo", "Máximo"]},
+            "itemStyle": {"color": p["alcista"], "borderColor": p["alcista"], "color0": p["rojo"], "borderColor0": p["rojo"]},
+            "markLine": {"symbol": "none", "silent": True, "data": marcas},
+            "markArea": {"silent": True, "itemStyle": {"color": p["base"], "opacity": 0.22},
+                         "label": {"position": "inside", "color": p["tinta"], "fontWeight": "bold"},
+                         "data": [[{"name": f"Zona de compra ${bajo:,.0f} – ${alto:,.0f}", "yAxis": bajo}, {"yAxis": alto}]]},
+        }],
+    }
+    alt = (f"Velas de BTC ({intervalo}), ahora ${ultimo:,.0f}, con la zona de compra de ${bajo:,.0f} a ${alto:,.0f}, el stop"
+           f"{plan_txt} en ${plan['stop']:,.0f} y los niveles de Fibonacci entre ${senal['niveles'][1]:,.0f} y "
+           f"${senal['maximo']:,.0f}")
+    return opcion, alt
