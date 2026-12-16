@@ -19,6 +19,8 @@ datos/mercado/
 datos/lista/
 datos/estrategia/
 datos/portafolio/
+# Novedades de la revisión diaria: incluyen qué empresas son tuyas
+datos/novedades/
 
 # Configuración local
 .streamlit/secrets.toml

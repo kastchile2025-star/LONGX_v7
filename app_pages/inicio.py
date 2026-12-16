@@ -1,7 +1,33 @@
 """Página de inicio: elegir qué analizar. No descarga nada, para que abra al instante."""
+import datetime as dt
+import json
+from pathlib import Path
+
 import streamlit as st
 
+RESUMEN = Path(__file__).resolve().parents[1] / "datos" / "novedades" / "inicio.json"   # lo escribe la revisión diaria
+
+
+def novedades_importantes():
+    """Lo importante en las empresas propias según la última revisión, si es de esta semana."""
+    try:
+        r = json.loads(RESUMEN.read_text(encoding="utf-8"))
+        if r["novedades"] and (dt.datetime.now() - dt.datetime.fromisoformat(r["fecha"])).days < 7:
+            return r
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 st.title("LongX")
+if (importantes := novedades_importantes()):
+    with st.container(border=True, gap="small"):
+        n = len(importantes["novedades"])
+        st.markdown(f":material/notifications: **{n} novedad{'es' * (n > 1)} importante{'s' * (n > 1)} en tus empresas** en los "
+                    "últimos 7 días")
+        for x in importantes["novedades"][:4]:
+            st.text(f"{dt.date.fromisoformat(x['fecha']):%d-%m-%Y} · {x['empresa']}: {x['titulo']}")
+        if st.button(f"Ver las {n}" if n > 4 else "Ver el detalle", icon=":material/arrow_forward:", key="ir_novedades"):
+            st.switch_page("app_pages/inversion.py", query_params={"seccion": "Novedades"})
 st.markdown("¿Qué quieres analizar?")
 
 inversion, btc = st.columns(2)

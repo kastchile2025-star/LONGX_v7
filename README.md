@@ -86,12 +86,13 @@ python -m venv .venv
 
 **Panel web local** ([app.py](app.py)): abre http://localhost:8501 en una pantalla de inicio para elegir qué analizar. El menú de arriba cambia de página en cualquier momento.
 
-- **Inversión** ([app_pages/inversion.py](app_pages/inversion.py)), con cinco secciones:
+- **Inversión** ([app_pages/inversion.py](app_pages/inversion.py)), con seis secciones:
   - **S&P 500:** precio con SMA50/200 y cruces; **¿Está caro?**, con el CAPE, las acciones sobre el PIB, la ventaja sobre los bonos y qué pasó después de comprar a cada precio; **Plazos y simulador**, con la probabilidad de ganarle a la inflación según los años invertidos y cuánto tendrías hoy con aportes mensuales y comisión; e **Historia**, con el rendimiento por año y los mercados bajistas desde 1954.
   - **Empresas:** el buscador de **Oportunidades** que aplica las leyes de Buffett, un **comparador** de hasta 5 empresas, **Mi lista** para seguir tus tesis y **Estrategia** para comparar una cartera simulada con el S&P 500 de retorno total. La ficha de cada empresa y la de cada seleccionada muestran también **qué dicen los bancos y qué ha pasado**.
   - **Warren Buffett:** sus leyes, cinco **casos del libro** con los cálculos interactivos, resultados de Berkshire frente al S&P 500 desde 1965 (tabla oficial del último informe anual), buscador en las cartas, los informes y el libro, y enlaces a cada original.
   - **Benjamin Graham:** sus 7 criterios de *El inversor inteligente*, qué empresas los cumplen, en qué se parece y en qué difiere de Buffett, y un buscador en el libro.
   - **Portafolio:** ambas carteras tienen un resumen en USD y CLP, operaciones y ajustes. El resumen actualiza las cotizaciones cada minuto y coteja los datos del corredor con el registro. La columna **Criterios Buffett** ([panel_criterios.py](panel_criterios.py)) dice cuántas pruebas de Oportunidades pasa cada empresa; las que no están entre las descargadas se miden con sus informes 10-K, que se bajan de la SEC una vez al día. Los fondos no se miden.
+  - **Novedades:** qué cambió en las empresas: informes, hechos relevantes, pruebas de Buffett y Graham, precios y noticias, con una alerta temprana del último trimestre. Se llena con la revisión diaria, descrita más abajo.
 - **BTC** ([app_pages/btc.py](app_pages/btc.py)): el panel del modelo, descrito más abajo.
 
 **Base de datos de Berkshire** ([berkshire.py](berkshire.py)): descarga de berkshirehathaway.com las cartas a los accionistas (desde 1977) y los informes anuales completos (desde 1995; el sitio no publica los anteriores). Quedan en `datos/berkshire/`, fuera de git: los originales en `cartas/` e `informes/`, y el texto de cada página en `berkshire.db` (SQLite con búsqueda de texto completo). La primera descarga tarda unos minutos y ocupa unos 80 MB; después solo baja lo que falte. También se puede hacer desde el panel, en Documentos → "Buscar documentos nuevos".
@@ -128,6 +129,24 @@ La misma base guarda libros en PDF que tengas, para buscarlos junto a las cartas
 ```powershell
 .\.venv\Scripts\python.exe berkshire.py --libro "C:\ruta\El inversor inteligente.pdf" --titulo "El inversor inteligente (Benjamin Graham, con comentarios de Jason Zweig)" --anio 2007
 ```
+
+**Revisión diaria** ([actualizacion.py](actualizacion.py), [novedades.py](novedades.py), [panel_novedades.py](panel_novedades.py)): en vez de bajar todo de nuevo, pregunta a la SEC qué empresas presentaron algo y actualiza solo esas. Un día típico, de las 2.500 empresas, unas 7 presentan informe trimestral, 1 el anual y 75 un hecho relevante.
+
+```powershell
+.\.venv\Scripts\python.exe actualizacion.py                     # revisa ahora
+.\.venv\Scripts\python.exe actualizacion.py --programar 08:00   # la deja programada todos los días en Windows
+.\.venv\Scripts\python.exe actualizacion.py --quitar            # quita la tarea programada
+```
+
+1. **Documentos:** la lista trimestral de la SEC (`form.gz`), que llega con un día de atraso. Las empresas del portafolio, de Mi lista y las oportunidades se consultan además una por una, para ver lo presentado el mismo día.
+2. **Cifras:** con cada 10-K o 10-Q nuevo se renuevan los estados financieros, la utilidad de 12 meses y los balances de esa empresa. Si la SEC todavía no publica sus cifras como datos, queda pendiente y se reintenta hasta por 10 días.
+3. **Precios:** se agregan los cierres que faltan. Si los precios nuevos no calzan con los guardados (una división de acciones), se baja completa la historia de esa empresa. Solo se guardan sesiones cerradas.
+4. **Índices:** quién entra y sale del S&P 500, 400 y 600, y hasta 15 empresas nuevas por día en «Otras cotizadas».
+5. **Comparación:** evalúa a todas con los supuestos de fábrica y compara con la revisión anterior (`foto.parquet`). Si una prueba cambia solo por el precio, se cuenta una vez al mes.
+6. **Noticias:** solo del portafolio, la lista y las oportunidades. Primero la prensa en español (Google News) y, si no hay o limita las consultas, Yahoo Finance en inglés.
+7. **Aviso de Windows** ([tarea_windows.py](tarea_windows.py)): uno solo, con lo importante de las empresas propias, y nunca dos veces por lo mismo.
+
+Si una fuente falla, se conservan los datos anteriores y lo pendiente se retoma en la revisión siguiente; si la SEC pide una pausa (403 o 429), no se insiste. Nunca corren dos revisiones a la vez. Los cortes ya registrados de la Estrategia no cambian. Todo queda en `datos/novedades/`, fuera de git: `registro.txt` guarda qué hizo cada revisión.
 
 **Buscador de oportunidades** ([oportunidades.py](oportunidades.py)): aplica a las empresas del S&P 500 las leyes que se miden con números, sobre 10 años de estados financieros de los informes 10-K:
 
@@ -279,8 +298,9 @@ El panel solo se abre desde este equipo. Para usarlo también desde otros equipo
 | SEC EDGAR (`companyfacts`, sin clave) | Estados financieros anuales de los informes 10-K (XBRL) |
 | Yahoo Finance (Empresas) | Precios diarios, splits y valor de mercado de las empresas del S&P 500; acciones en circulación de las que no las informan a la SEC |
 | Yahoo Finance (bancos y eventos) | Notas de los bancos, consenso, próximos resultados, resultados publicados y noticias de cada empresa |
-| Google News (RSS, sin clave) | Titulares de los últimos 60 días con cambios de precio objetivo. Si limita las consultas, quedan solo las notas de Yahoo |
-| SEC EDGAR (`submissions`, sin clave) | Hechos relevantes (8-K) de los últimos 12 meses |
+| Google News (RSS, sin clave) | Titulares de los últimos 60 días con cambios de precio objetivo y, en la revisión diaria, prensa en español de los últimos 3. Si limita las consultas, quedan solo las notas de Yahoo |
+| SEC EDGAR (`submissions`, sin clave) | Hechos relevantes (8-K) de los últimos 12 meses y documentos nuevos de las empresas propias |
+| SEC EDGAR (`full-index`, sin clave) | Lista diaria de documentos presentados, para la revisión diaria y los acuerdos de compra |
 | FRED (página Inversión) | `DGS10`, para la tasa de descuento; `NCBEILQ027S` y `GDP`, para las acciones sobre el PIB |
 | Farside (página pública) | Flujos netos diarios de los ETF de BTC al contado, con caché diaria en `datos/cache/` |
 

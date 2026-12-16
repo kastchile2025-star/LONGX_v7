@@ -246,11 +246,58 @@ def _fecha(dia):
     return f"{dt.date.fromisoformat(dia):%d-%m-%Y}"
 
 
+def millones(x):
+    return f"{'−' if x < 0 else ''}US${abs(x) / 1e6:,.0f} M".replace(",", ".")
+
+
+def trimestre(hechos):
+    """Último trimestre informado frente al mismo del año anterior: cierre, presentado, ingresos, utilidad y deuda, con su
+    valor de un año antes en `*_antes`. Lo que falte queda en None. Vacío si no hay ninguno.
+
+    El cuarto trimestre no tiene informe propio: después del 10-K, el último sigue siendo el tercero."""
+    gaap, salida = hechos.get("facts", {}).get("us-gaap", {}), {}
+    for clave in ("ingresos", "utilidad"):
+        series = []
+        for concepto in CONCEPTOS[clave][1]:
+            serie = {}
+            for x in gaap.get(concepto, {}).get("units", {}).get("USD", []):
+                if "start" in x and 80 <= (dt.date.fromisoformat(x["end"]) - dt.date.fromisoformat(x["start"])).days <= 100:
+                    if x["end"] not in serie or x["filed"] >= serie[x["end"]][1]:
+                        serie[x["end"]] = (float(x["val"]), x["filed"])
+            if serie:
+                series.append(serie)
+        if not series:
+            continue
+        serie = max(series, key=max)
+        fin = max(serie)
+        if salida.setdefault("cierre", fin) != fin:
+            if fin < salida["cierre"]:
+                continue
+            salida = {"cierre": fin}   # las ventas con una etiqueta que la empresa dejó de usar: vale lo más nuevo
+        salida[clave] = serie[fin][0]
+        salida[f"{clave}_antes"] = next((v for f, (v, _) in serie.items() if _un_anio_antes(f, fin)), None)
+        salida["presentado"] = max([serie[fin][1], *filter(None, [salida.get("presentado")])])
+    if not salida:
+        return {}
+    # La deuda de hoy y la de hace un año se comparan con el mismo concepto
+    pares = []
+    for concepto in CONCEPTOS["deuda"][1]:
+        saldos = {x["end"]: float(x["val"]) for x in gaap.get(concepto, {}).get("units", {}).get("USD", [])}
+        if salida["cierre"] in saldos:
+            antes = next((v for f, v in saldos.items() if _un_anio_antes(f, salida["cierre"])), None)
+            pares.append((antes is not None, saldos[salida["cierre"]], antes))
+    if pares:
+        _, salida["deuda"], salida["deuda_antes"] = max(pares, key=lambda x: x[:2])
+    return {c: salida.get(c) for c in ("cierre", "presentado", "ingresos", "ingresos_antes", "utilidad", "utilidad_antes",
+                                       "deuda", "deuda_antes")}
+
+
+def _un_anio_antes(fecha, fin):
+    return abs((dt.date.fromisoformat(fin) - dt.date.fromisoformat(fecha)).days - 365) <= 8
+
+
 def _ultimo_trimestre(gaap):
     """Frase con las ventas y la utilidad del último trimestre informado y las del mismo trimestre del año anterior."""
-    def millones(x):
-        return f"{'−' if x < 0 else ''}US${abs(x) / 1e6:,.0f} M".replace(",", ".")
-
     partes, cierre = [], None
     for clave, nombre in (("ingresos", "ventas"), ("utilidad", "utilidad neta")):
         series = []
@@ -288,11 +335,11 @@ def motivo_sin_anuales(hechos):
     return "La SEC no tiene sus estados financieros anuales en dólares y en el formato que usan las pruebas."
 
 
-def _hechos(cik):
+def _hechos(cik, intentos=3):
     """Datos XBRL de una empresa. Si se reorganizó, se suman los informes de su número CIK anterior presentados antes del
     primer 10-K con el número nuevo: la empresa anterior puede seguir informando después, pero ya como filial (Apache)."""
     def bajar(n):
-        return json.loads(_bajar(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{n:010d}.json", AGENTE_SEC))
+        return json.loads(_bajar(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{n:010d}.json", AGENTE_SEC, intentos))
     hechos = bajar(cik)
     if cik in CIK_ANTERIORES:
         propios = hechos.setdefault("facts", {}).setdefault("us-gaap", {})
@@ -318,9 +365,9 @@ def _completar_acciones(tabla, ticker):
                         acciones_presentadas=[f"{x:%Y-%m-%d}" if x is not None else None for x in fechas])
 
 
-def _tabla_empresa(e):
-    """Tabla anual de una empresa de universo(), con las correcciones que dependen de ella."""
-    hechos = _hechos(e.cik)
+def _tabla_empresa(e, hechos=None):
+    """Tabla anual de una empresa de universo(), con las correcciones que dependen de ella. `hechos` evita otra descarga."""
+    hechos = _hechos(e.cik) if hechos is None else hechos
     tabla = _anual(hechos)
     if tabla.empty:
         tabla.attrs["motivo"] = motivo_sin_anuales(hechos)

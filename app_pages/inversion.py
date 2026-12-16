@@ -1,6 +1,6 @@
 """Página "Inversión": el S&P 500 (precio, valuación, plazos e historia), las empresas (buscador de oportunidades, comparador
 y lista de seguimiento), Warren Buffett (sus leyes, casos del libro, y los resultados, cartas e informes de Berkshire
-Hathaway), Benjamin Graham (sus 7 criterios) y el portafolio."""
+Hathaway), Benjamin Graham (sus 7 criterios), el portafolio y las novedades de cada día."""
 import logging
 import re
 from types import SimpleNamespace
@@ -27,6 +27,7 @@ import panel_criterios as cr
 import panel_estrategia as pe
 import panel_ficha as fc
 import panel_graham as pg
+import panel_novedades as pn
 import panel_portafolio as pp
 import sp500
 
@@ -34,7 +35,8 @@ TEMA = st.context.theme.type or "light"
 PERIODOS = {"1 año": 1, "5 años": 5, "10 años": 10, "Todo": None}
 
 st.title("Inversión")
-seccion = st.segmented_control("Sección", ["S&P 500", "Empresas", "Warren Buffett", "Benjamin Graham", "Portafolio"],
+seccion = st.segmented_control("Sección", ["S&P 500", "Empresas", "Warren Buffett", "Benjamin Graham", "Portafolio",
+                                           "Novedades"],
                                default="S&P 500", required=True, key="seccion", bind="query-params", label_visibility="collapsed")
 
 
@@ -587,6 +589,10 @@ def evaluacion(_datos, cotizaciones, marca, tasa, crecimiento_max, crecimiento_f
 
 
 def descargar_oportunidades(fuente=op, indice=None):
+    if pn.ac.en_curso():   # escribe los mismos archivos
+        st.warning("La revisión diaria está actualizando estos datos. Espera a que termine: la ves en Novedades.",
+                   icon=":material/hourglass_top:")
+        return False
     if indice is None:
         titulo = "S&P 500" if fuente is op else ix.OTRAS
         actualizar, disponible = fuente.actualizar, fuente.disponible
@@ -1046,6 +1052,7 @@ def ficha(f, ev, *, posicion=None):
             aviso_de_compra(f, ev)
             fc.portada(f, h, cierres, TEMA, datos=ev.indice, margen=ev.margen, posicion=posicion)
             pg.linea_ficha(f)
+            pn.bloque_ficha(f)
             boton_lista(f)
     if analisis.open:
         with analisis:
@@ -1363,5 +1370,7 @@ elif seccion == "Benjamin Graham":
     pg.seccion(evaluar_para_graham, ventana_empresa)
 elif seccion == "Portafolio":
     pp.seccion(abrir_ficha=ventana_posicion, medir=criterios_posiciones)
+elif seccion == "Novedades":
+    pn.seccion(evaluar_para_graham, ventana_empresa)
 else:
     seccion_buffett()
